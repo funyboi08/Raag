@@ -4,6 +4,8 @@ One glass music player for macOS and Android. It plays YouTube Music, brings in 
 
 **[Download the latest version](../../releases/latest)** · [Update notes](CHANGELOG.md)
 
+**Needs:** Android 10 or newer, or a Mac with Apple silicon and macOS 14 or newer. [Details](#what-you-need)
+
 ![Raag on a Mac, with sample songs](docs/mac.jpg)
 
 ## Why Raag
@@ -73,13 +75,29 @@ On a Mac, searching and playing full songs without an account was tested too.
 
 <p align="center"><img src="docs/phone.jpg" width="300" alt="Raag on a phone, with sample songs"></p>
 
+## What you need
+
+| | Android | Mac |
+| --- | --- | --- |
+| **Minimum version** | Android 10 | macOS 14 Sonoma |
+| **Device** | Phone | Mac with Apple silicon (M1 or newer) |
+| **Also needed** | Android System WebView 111 or newer. It updates by itself through the Play Store. | Nothing else |
+| **Download size** | Under 1 MB | About 1 MB |
+| **Tested on** | Android 17 | macOS 27 |
+
+The minimum versions are the oldest that Raag installs on. They haven't been tested one by one.
+
+- **Internet:** needed for streaming and radio. Songs saved on your device play without it.
+- **Account:** none needed. See [what works without one](#do-i-need-to-sign-in).
+- **Not available for:** iPhone, iPad and Windows. For a Mac with an Intel processor there is no ready app, but you can try to [build it yourself](#build).
+
 ## Install
 
 Get the file for your device from [Releases](../../releases/latest).
 
 ### Mac
 
-You need Apple silicon and macOS 14 or newer. Choose one way.
+Choose one way.
 
 **With one command.** Open Terminal, paste this and press Return. The same command updates Raag later.
 
@@ -95,11 +113,9 @@ It downloads the latest DMG from Releases, checks it against the list of checksu
 2. Open Raag. The Mac blocks it the first time, because it has no Apple developer signature.
 3. Go to System Settings, Privacy & Security, scroll down and press Open Anyway. This is needed once.
 
-On a Mac with an Intel processor, [build it yourself](#build). That hasn't been tried.
+On a Mac with an Intel processor, you can try to [build it yourself](#build). Nobody has tested that yet.
 
 ### Android
-
-You need Android 10 or newer.
 
 1. Download `Raag-…-android.apk` on the phone and open it.
 2. Allow installing from your browser or files app when Android asks.
