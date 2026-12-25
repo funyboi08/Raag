@@ -280,7 +280,7 @@ class MainActivity : Activity() {
         WebViewCompat.addDocumentStartJavaScript(ui, "window.raagDark=${deviceDark()}", setOf(APP))
         ui.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? = loader.shouldInterceptRequest(r.url)?.apply {
-                responseHeaders = (responseHeaders ?: emptyMap()) + mapOf("Content-Security-Policy" to "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'")
+                responseHeaders = (responseHeaders ?: emptyMap()) + mapOf("Content-Security-Policy" to "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self' https://api.audius.co https://archive.org")
             }
             override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = !r.url.toString().startsWith("$APP/")
             override fun onPageFinished(v: WebView, url: String) = sendInsets()
@@ -406,7 +406,7 @@ class MainActivity : Activity() {
             "page.read" -> work.execute { runCatching { PublicPage.read(p.optString("url")) }.fold({ reply(id, it) }, { fail(id, it.message ?: "That page could not be read.") }) }
             "device.list" -> work.execute { reply(id, if (canRead()) device.scan() else JSONArray()) }
             "device.scan" -> if (canRead()) work.execute { reply(id, device.scan()) } else { scanFor = id; requestPermissions(arrayOf(permission), 2) }
-            "device.load" -> { if (device.load(p.optString("id"), p.optDouble("at", 0.0))) reply(id) else fail(id, "That file has moved or was deleted.") }
+            "device.load" -> { if (device.load(p.optString("id"), p.optDouble("at", 0.0), p.optString("url"))) reply(id) else fail(id, "That file has moved or was deleted.") }
             "device.play" -> { device.play(); reply(id) }
             "device.pause" -> { device.pause(); reply(id) }
             "device.seek" -> { device.seek(p.optDouble("at", 0.0)); reply(id) }

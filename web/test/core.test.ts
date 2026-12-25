@@ -1,3 +1,5 @@
+import { archivePage, audiusTracks, freeUrl, isFree, sourceOf, STATIONS } from '../src/lib/free'
+import { packed, unpacked } from '../src/lib/together'
 import { describe, expect, it } from 'vitest'
 import { parseApplePage, parseListFile, parseSpotifyEmbed, readLink } from '../src/lib/importers'
 import { bestMatch, GOOD_MATCH, normalise, score, savedCopy } from '../src/lib/match'
@@ -6,6 +8,8 @@ import { tooSlow } from '../src/lib/pace'
 import { clockText, parseClock } from '../src/lib/text'
 import * as parse from '../src/ytm/parse'
 import { choose } from '../src/lib/art'
+import { currentPrahar, filmTracks, inRaag, PRAHARS } from '../src/lib/prahar'
+import { opensForAll } from '../src/lib/lastHome'
 
 const artist = (text: string, id = 'UC1') => ({ text, navigationEndpoint: { browseEndpoint: { browseId: id, browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType: 'MUSIC_PAGE_TYPE_ARTIST' } } } } })
 const album = (text: string, id = 'MPREb_1') => ({ text, navigationEndpoint: { browseEndpoint: { browseId: id } } })
@@ -148,5 +152,56 @@ describe('saved copies', () => {
     expect(savedCopy({ title: 'Tum Hi Ho', artist: 'Someone Else', duration: 262 }, saved)).toBeUndefined()
     expect(savedCopy({ title: 'Kesariya', artist: 'Arijit Singh', duration: 268 }, saved)).toBeUndefined()
     expect(savedCopy({ title: 'Tum Hi Ho Bandhu', artist: 'Arijit Singh' }, saved)).toBeUndefined()
+  })
+})
+
+describe('raags of the day', () => {
+  it('has one for every hour, each with a note and film songs', () => {
+    for (let h = 0; h < 24; h++) { const p = currentPrahar(new Date(2026, 0, 1, h, 59)); expect(h >= p.from && h < p.from + 3).toBe(true) }
+    for (const p of PRAHARS) { expect(p.why && p.hear).toBeTruthy(); expect(filmTracks(p).length).toBeGreaterThan(1) }
+    expect(new Set(PRAHARS.flatMap(filmTracks).map(t => t.id)).size).toBe(PRAHARS.flatMap(p => p.films).length)
+  })
+  it('keeps songs that name the raag, in any spelling, unless hardly any do', () => {
+    const p = PRAHARS.find(p => p.raag === 'Bageshri')!, t = (title: string) => ({ id: title, title, artist: '' })
+    const named = ['Raag Bageshree: Vilambit', 'Raga Bageshri', 'Bageshwari, Teentaal', 'Bagesri'].map(t)
+    expect(inRaag(p, [...named, t('Tum Hi Ho')])).toEqual(named)
+    expect(inRaag(p, [t('Tum Hi Ho'), named[0]])).toHaveLength(2)
+  })
+})
+
+describe('leaving an account', () => {
+  it('drops only the playlists that need it', () => {
+    const c = (id: string, kind: 'playlist' | 'album' | 'artist' = 'playlist') => ({ id, kind, title: '', subtitle: '' })
+    expect([c('VLPLmine'), c('VLLM'), c('VLRDTMAK5uy'), c('VLRDCLAK5uy'), c('raag:liked'), c('raag:of:Yaman'), c('MPREb_1', 'album'), c('UC1', 'artist')].map(opensForAll)).toEqual([false, false, false, true, true, true, true, true])
+  })
+})
+
+describe('free music', () => {
+  it('only makes addresses on the sites it knows', () => {
+    expect(freeUrl('audius:YZv07')).toBe('https://api.audius.co/v1/tracks/YZv07/stream')
+    expect(freeUrl('archive:some-item/01 Raga Yaman #1.mp3')).toBe('https://archive.org/download/some-item/01%20Raga%20Yaman%20%231.mp3')
+    expect(freeUrl('radio:raagam')).toMatch(/^https:.*m3u8$/)
+    for (const bad of ['https://evil.example/a.mp3', 'audius:../x', 'archive:item/../../x.mp3', 'archive:../x.mp3', 'radio:nothing-here', 'archive:item/x.exe']) expect(freeUrl(bad)).toBeUndefined()
+    expect(STATIONS.every(s => isFree('radio:' + s.key) && s.url.startsWith('https://'))).toBe(true)
+  })
+  it('leaves out Audius songs that are locked or run for an hour', () => {
+    const t = (id: string, extra = {}) => ({ id, title: 'A <b>song</b>', user: { name: 'Someone' }, duration: 200, artwork: { '480x480': 'https://a.example/x.jpg' }, ...extra })
+    expect(audiusTracks([t('aaaa'), t('bbbb', { is_stream_gated: true }), t('cccc', { duration: 7300 }), t('dddd', { is_delete: true }), null])).toEqual([
+      { id: 'audius:aaaa', free: 'audius:aaaa', title: 'A song', artist: 'Someone', album: 'Audius', duration: 200, art: 'https://a.example/x.jpg' }])
+  })
+  it('lists each song of a recording once, with its licence', () => {
+    const page = archivePage('item', { metadata: { title: 'Raga Yaman', creator: ['A', 'B'], licenseurl: 'https://creativecommons.org/licenses/by-nc/4.0/' }, files: [
+      { name: '01 One.flac', format: 'Flac' }, { name: '01 One_64kb.mp3', format: '64Kbps MP3', length: '61' }, { name: '01 One.mp3', format: 'VBR MP3', length: '1:01', title: 'One' }, { name: '02_Two.mp3', format: 'VBR MP3', length: '1:00:05' }] })
+    expect(page).toMatchObject({ id: 'free:item', subtitle: 'A, B', description: 'From the Internet Archive, shared under the CC BY-NC 4.0 licence.', art: undefined })
+    expect(page.tracks.map(t => [t.free, t.title, t.duration])).toEqual([['archive:item/01 One.mp3', 'One', 61], ['archive:item/02_Two.mp3', '02 Two', 3605]])
+  })
+  it('says where a song plays from', () => {
+    expect([{ videoId: 'x' }, { free: 'audius:aaaa' }, { free: 'archive:item/a.mp3' }, { free: 'radio:raagam', album: 'All India Radio' }, { localId: '1', videoId: 'x' }].map(t => sourceOf({ id: '', title: '', artist: '', ...t }).name))
+      .toEqual(['YouTube Music', 'Audius', 'Internet Archive', 'All India Radio', 'this device'])
+  })
+  it('travels to another device by its short name', () => {
+    const t = { id: 'audius:aaaa', free: 'audius:aaaa', title: 'A', artist: 'B' }
+    expect(unpacked(packed([t], 0).queue)[0]).toMatchObject(t)
+    expect(unpacked([{ id: 'x', title: 'A', free: 'https://evil.example/a.mp3' }])[0]).not.toHaveProperty('free')
   })
 })

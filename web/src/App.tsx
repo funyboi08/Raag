@@ -1,9 +1,9 @@
 import { memo, useDeferredValue, useEffect, useLayoutEffect } from 'react'
 import { MiniPlayer, NowPlaying, SideBar, TabBar } from './components/chrome'
-import { forgetRemote } from './components/bits'
+import { cx, forgetRemote } from './components/bits'
 import { Sheets } from './components/sheets'
 import { call, on, platform, ytm } from './lib/bridge'
-import { lastHome } from './lib/lastHome'
+import { lastHome, newAccount } from './lib/lastHome'
 import { keepPace, setPace } from './lib/pace'
 import { currentPrahar } from './lib/prahar'
 import { Screen } from './screens'
@@ -17,8 +17,10 @@ async function refreshAccount() {
   try {
     const s = await ytm<{ signedIn: boolean; name: string; photo: string; premium: boolean; id: string }>('status')
     const a = useUI.getState().account
-    if (a.ready && s.signedIn !== a.signedIn) { lastHome.drop(); forgetRemote() }
     useUI.setState({ account: { ready: true, failed: false, ...s } })
+    // Another account, or none: also when the sign-in ran out while Raag was closed.
+    const other = (!s.signedIn || !!s.id) && newAccount(s.signedIn ? s.id : '')
+    if (other || (a.ready && s.signedIn !== a.signedIn)) { lastHome.drop(); useLibrary.getState().leaveAccount(); forgetRemote() }
   } catch { useUI.setState(u => ({ account: { ...u.account, failed: true } })) }
 }
 
@@ -28,7 +30,7 @@ const Page = memo(function Page({ route }: { route: Route }) { return <Screen ro
 /** The page on screen. It is built at a lower priority, so the tab you pressed answers at once. */
 function Pages() {
   const stack = useDeferredValue(useUI(s => s.stack)), { route, top } = stack[stack.length - 1]
-  const key = route.name === 'home' ? 'home' : stack.length + route.name + ('id' in route ? route.id : '')
+  const key = route.name === 'home' ? 'home' : stack.length + route.name + ('id' in route ? route.id : 'raag' in route ? route.raag : '')
   useLayoutEffect(() => { document.getElementById('scroller')!.scrollTop = top }, [key])
   return (
     <main id="scroller">
@@ -41,7 +43,7 @@ function Pages() {
 
 function Toast() {
   const toast = useUI(s => s.toast)
-  return <div className="toasts" role="status" aria-live="polite">{toast && <div key={toast.key} className="toast glass blur">{toast.text}</div>}</div>
+  return <div className="toasts" role="status" aria-live="polite">{toast && <div key={toast.key} className={cx('toast glass blur', toast.title && 'titled')} onClick={() => useUI.setState({ toast: null })}>{toast.title && <strong>{toast.title}</strong>}<span>{toast.text}</span>{toast.free && <button type="button" className="text-btn" onClick={() => { useUI.getState().go({ name: 'free' }); useUI.setState({ toast: null }) }}>See free music without ads</button>}</div>}</div>
 }
 
 export function App() {

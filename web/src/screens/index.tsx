@@ -8,14 +8,16 @@ import { call, platform, ytm } from '../lib/bridge'
 import { sizedArt } from '../lib/art'
 import { normalise } from '../lib/match'
 import { moodArt } from '../lib/moodArt'
-import { currentPrahar } from '../lib/prahar'
 import { plural, totalText } from '../lib/text'
-import type { Card, Collection, Mood, Playlist, Shelf, Suggestions, Track } from '../lib/types'
+import { ready, type Card, type Collection, type Mood, type Playlist, type Shelf, type Suggestions, type Track } from '../lib/types'
 import { useLibrary } from '../store/library'
 import { lastHome } from '../lib/lastHome'
 import { matchPlaylist, useMatching } from '../store/matcher'
 import { current, playAll, toggle, usePlayer } from '../store/player'
 import { useUI, type Route } from '../store/ui'
+import { archiveItem, freeSearch } from '../lib/free'
+import { FreeMusic, FreeOnHome, FreePage } from './free'
+import { DayPage, RaagOfTheHour, RaagPage } from './raags'
 import { Downloads, SettingsPage } from './settings'
 import { AddFolder, Back, signIn } from './parts'
 
@@ -28,6 +30,9 @@ export function Screen({ route }: { route: Route }) {
     case 'accounts': return <Accounts />
     case 'settings': return <SettingsPage />
     case 'downloads': return <Downloads />
+    case 'day': return <DayPage />
+    case 'free': return <FreePage />
+    case 'raag': return <RaagPage key={route.raag} raag={route.raag} />
     case 'mood': return <MoodPage mood={route.mood} />
     case 'collection': return <CollectionPage key={route.id} route={route} />
     case 'playlist': return <PlaylistPage key={route.id} id={route.id} />
@@ -41,8 +46,8 @@ function Avatar() {
   return <button type="button" className="avatar glass" aria-label="Settings" onClick={() => useUI.getState().go({ name: 'settings' })}>{a.photo ? <img src={a.photo} alt="" /> : <Icon name="settings" size={22} />}</button>
 }
 
-function Offline({ error, retry }: { error: string; retry(): void }) {
-  return <Empty icon="radio" title="YouTube Music did not load" action={<button className="btn" onClick={() => { void call('ytm.reload').catch(() => {}); retry() }}>Try again</button>}>{error}</Empty>
+function Offline({ error, retry, free }: { error: string; retry(): void; free?: boolean }) {
+  return <Empty icon="radio" title={free ? 'The free music did not load' : 'YouTube Music did not load'} action={<button className="btn" onClick={() => { if (!free) void call('ytm.reload').catch(() => {}); retry() }}>Try again</button>}>{error}</Empty>
 }
 
 type HomePage = { shelves: Shelf[]; next?: string }
@@ -52,7 +57,7 @@ function useHome() {
   return { ...r, data: r.data ?? (r.error ? undefined : (lastHome.page as HomePage | undefined)) }
 }
 
-type Filter = 'all' | 'ytm' | 'device'
+type Filter = 'all' | 'free' | 'ytm' | 'device'
 function Home() {
   const [filter, setFilter] = useState<Filter>('all')
   const [recents, places, device] = useLibrary(useShallow(s => [s.recents, s.places, s.device]))
@@ -61,13 +66,14 @@ function Home() {
   return (
     <div className="screen">
       <div className="topbar"><Avatar />
-        <div className="segments glass" role="tablist">{([['all', 'All'], ['ytm', 'YouTube Music'], ['device', 'On device']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}>{l}</button>)}</div>
+        <div className="segments glass" role="tablist">{([['all', 'All'], ['free', 'Free'], ['ytm', 'YouTube'], ['device', 'Device']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}>{l}</button>)}</div>
       </div>
-      {filter === 'device' ? <DeviceSongs tracks={device} /> : (
+      {filter === 'device' ? <DeviceSongs tracks={device} /> : filter === 'free' ? <FreeMusic /> : (
         <>
           {filter === 'all' && quick.length > 3 && <div className="quick glass" data-count={quick.length}>{quick.map((t, i) => <Quick key={t.id} track={t} onPlay={() => playAll(quick, i)} />)}</div>}
           {filter === 'all' && <RaagOfTheHour />}
           {filter === 'all' && places.length > 0 && <section className="shelf"><h2>Jump back in</h2><Rail>{places.map(c => <PlaceTile key={c.id} card={c} />)}</Rail></section>}
+          {filter === 'all' && <FreeOnHome />}
           {home.data?.shelves.map((s, i) => <ShelfView key={i + s.title} shelf={s} />)}
           {!home.data && (home.error ? <Offline error={home.error} retry={home.retry} /> : <Skeleton tiles />)}
           {home.data?.next && <More key={home.data.next} load={async () => { const d = home.data!, m = await ytm<{ shelves: Shelf[]; next?: string }>('home', { next: d.next }); home.update({ shelves: [...d.shelves, ...m.shelves], next: m.shelves.length ? m.next : undefined }) }} />}
@@ -99,28 +105,7 @@ function Quick({ track, onPlay }: { track: Track; onPlay(): void }) {
   return <button type="button" className={cx('quick-item', here && 'here')} onClick={onPlay}><Art url={track.art} seed={track.title} px={48} /><span className="row-text"><span className="row-title">{track.title}</span><span className="row-sub">{track.artist}</span></span></button>
 }
 
-function RaagOfTheHour() {
-  const p = currentPrahar()
-  const [busy, setBusy] = useState(false)
-  const play = async () => {
-    setBusy(true)
-    try {
-      const shelves = await ytm<Shelf[]>('search', { query: `Raag ${p.raag}`, filter: 'songs' })
-      const tracks = shelves.flatMap(s => s.items).map(i => i.track).filter((t): t is Track => !!t)
-      if (!tracks.length) throw new Error(`YouTube Music has nothing for Raag ${p.raag} right now.`)
-      playAll(tracks, 0, undefined, false)
-    } catch (e) { useUI.getState().say((e as Error).message) } finally { setBusy(false) }
-  }
-  return (
-    <section className="hour glass">
-      <span className="hour-deva" lang="hi" aria-hidden style={{ '--n': [...new Intl.Segmenter('hi').segment(p.deva)].length } as React.CSSProperties}>{p.deva}</span>
-      <div><p>{p.greeting}. This is the hour of</p><h1>Raag {p.raag}</h1><p>{p.mood}</p></div>
-      <button type="button" className={cx('play accent', busy && 'busy')} aria-label={`Play Raag ${p.raag}`} disabled={busy} onClick={play}><Icon name="play" size={26} /></button>
-    </section>
-  )
-}
-
-const FILTERS = [['all', 'All'], ['songs', 'Songs'], ['albums', 'Albums'], ['artists', 'Artists'], ['playlists', 'Playlists'], ['device', 'On device']] as const
+const FILTERS = [['all', 'All'], ['free', 'Free music'], ['songs', 'Songs'], ['albums', 'Albums'], ['artists', 'Artists'], ['playlists', 'Playlists'], ['device', 'On device']] as const
 
 /** What was being looked for, so going back from an artist or album finds the results still there. */
 let looking = { text: '', done: false }
@@ -153,7 +138,7 @@ function Search() {
   }, [typed, device, playlists])
   const early = useRemote(soon && !done ? 'suggest:' + soon.toLowerCase() : null, () => ytm<Suggestions>('suggest', { query: soon }))
   const hint = useNewest(early.data, !!typed && !done)
-  const online = useRemote(query && filter !== 'device' ? `search:${filter}:${query.toLowerCase()}` : null, () => ytm<Shelf[]>('search', { query, filter }))
+  const online = useRemote(query && filter !== 'device' ? `search:${filter}:${query.toLowerCase()}` : null, () => (filter === 'free' ? freeSearch(query) : ytm<Shelf[]>('search', { query, filter })))
   const shown = useNewest(online.data, !!typed && filter !== 'device')
   const moods = useRemote('moods', () => ytm<Mood[]>('moods'))
   const home = useHome()
@@ -180,7 +165,7 @@ function Search() {
           {filter === 'all' && mine.lists.length > 0 && <section className="shelf"><h2>Your playlists</h2>{mine.lists.slice(0, 4).map(p => <CardRow key={p.id} card={{ kind: 'playlist', id: 'raag:' + p.id, title: p.name, subtitle: plural(p.tracks.length, 'song'), art: p.art ?? p.tracks[0]?.art }} />)}</section>}
           {filter !== 'device' && (shown
             ? shown.length ? shown.map(s => <Results key={s.title} shelf={s} />) : query === typed && <Empty icon="search" title={`Nothing for “${typed}”`}>Check the spelling or try the artist’s name.</Empty>
-            : online.error ? <Offline error={online.error} retry={online.retry} /> : !best.length && <Skeleton />)}
+            : online.error ? <Offline error={online.error} retry={online.retry} free={filter === 'free'} /> : !best.length && <Skeleton />)}
         </>
       ) : (
         <>
@@ -242,7 +227,8 @@ function Header({ title, subtitle, detail, art, round, bare, tracks, card, child
 }
 
 function CollectionPage({ route }: { route: Extract<Route, { name: 'collection' }> }) {
-  const r = useRemote('coll:' + route.id, () => ytm<Collection>('collection', { id: route.id, params: route.params }))
+  const free = route.id.startsWith('free:')
+  const r = useRemote('coll:' + route.id, () => (free ? archiveItem(route.id.slice(5)) : ytm<Collection>('collection', { id: route.id, params: route.params })))
   const [loading, setLoading] = useState(false)
   const c = r.data
   const kept = useLibrary(s => s.playlists.some(p => p.sourceUrl === route.id))
@@ -255,7 +241,7 @@ function CollectionPage({ route }: { route: Extract<Route, { name: 'collection' 
   const save = () => {
     if (!c) return
     if (kept) return useUI.getState().say('Already in your library')
-    useLibrary.getState().keep({ name: c.title, from: 'ytmusic', art: c.art, sourceUrl: route.id, tracks: c.tracks })
+    useLibrary.getState().keep({ name: c.title, from: free ? 'free' : 'ytmusic', art: c.art, sourceUrl: route.id, tracks: c.tracks })
     useUI.getState().say('Saved to your library')
   }
   return (
@@ -265,8 +251,9 @@ function CollectionPage({ route }: { route: Extract<Route, { name: 'collection' 
         {route.kind !== 'artist' && <IconButton glass className={cx(kept && 'lit')} label={kept ? 'In your library' : 'Save to your library'} icon={kept ? 'check' : 'plus'} size={18} disabled={!c?.tracks.length} onClick={save} />}
         <IconButton label="Add all to a playlist" icon="queue" size={22} disabled={!c?.tracks.length} onClick={() => useUI.getState().set({ sheet: { name: 'addTo', tracks: c!.tracks } })} />
       </Header>
-      {!c && (r.error ? <Offline error={r.error} retry={r.retry} /> : <Skeleton rows={8} />)}
+      {!c && (r.error ? <Offline error={r.error} retry={r.retry} free={free} /> : <Skeleton rows={8} />)}
       {c && c.tracks.length > 0 && <TrackList tracks={c.tracks} from={card} plain={route.kind === 'album'} onEnd={c.next ? more : undefined} />}
+      {free && c?.description && <p className="note">{c.description}</p>}
       {c?.shelves.filter(s => s.layout === 'cards').map((s, i) => <ShelfView key={i} shelf={s} />)}
       {c && !c.tracks.length && !c.shelves.length && <Empty icon="library" title="Nothing to show">This may be private. Sign in to YouTube Music to open it.</Empty>}
     </div>
@@ -276,7 +263,7 @@ function CollectionPage({ route }: { route: Extract<Route, { name: 'collection' 
 function PlaylistPage({ id }: { id: string }) {
   const p = useLibrary(s => s.playlists.find(x => x.id === id))
   const left = useMatching(s => (s.id === id ? s.left : 0))
-  useEffect(() => { if (p?.tracks.some(t => !t.videoId && !t.localId && !t.missing)) void matchPlaylist(id) }, [id])
+  useEffect(() => { if (p?.tracks.some(t => !ready(t) && !t.missing)) void matchPlaylist(id) }, [id])
   if (!p) return <div className="screen"><Back /><Empty icon="library" title="This playlist was deleted" /></div>
   const card: Card = { kind: 'playlist', id: 'raag:' + id, title: p.name, subtitle: plural(p.tracks.length, 'song'), art: p.art ?? p.tracks.find(t => t.art)?.art }
   const missing = p.tracks.filter(t => t.missing).length
@@ -325,7 +312,7 @@ function Library() {
         {playlists.map(p => <CardRow key={p.id} card={asCard(p)} />)}
       </div>
       {signedIn && <section className="shelf"><h2>From your YouTube Music</h2>{remote.data ? <div className="cards-col">{remote.data.map(c => <CardRow key={c.id} card={c} />)}</div> : remote.error ? <Offline error={remote.error} retry={remote.retry} /> : <Skeleton rows={4} />}</section>}
-      {!signedIn && <div className="invite glass"><div><h3>Bring your YouTube Music library</h3><p>Sign in to see your playlists and play with your own subscription.</p></div><button className="btn primary" onClick={signIn}>Sign in</button></div>}
+      {!signedIn && <div className="invite glass"><div><h3>You are listening without an account</h3><p>Playlists you make or import stay on this device and do not sync. Sign in to YouTube Music to see your own playlists here too.</p></div><button className="btn primary" onClick={signIn}>Sign in</button></div>}
     </div>
   )
 }
@@ -334,6 +321,7 @@ function Create() {
   const ui = useUI.getState()
   const options = [
     { icon: 'import', title: 'Import a playlist', text: 'From YouTube Music, Spotify, Apple Music, Amazon Music or a file', run: () => ui.set({ sheet: { name: 'import' } }) },
+    { icon: 'radio', title: 'Free music', text: 'Radio, songs and recordings without an account', run: () => ui.go({ name: 'free' }) },
     { icon: 'plus', title: 'New playlist', text: 'Start empty and add songs from anywhere', run: () => ui.set({ sheet: { name: 'newPlaylist' } }) },
     { icon: 'device', title: 'Songs on this device', text: 'Play your own files next to everything else', run: () => ui.go({ name: 'device' }) },
     { icon: 'download', title: 'Downloads', text: 'Music saved on this device, for when you are offline', run: () => ui.go({ name: 'downloads' }) },

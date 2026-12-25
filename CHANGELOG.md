@@ -2,6 +2,22 @@
 
 Newest first. Downloads are under [Releases](../../releases). Only the versions marked with a download were kept as finished apps.
 
+## 1.6, 25 December 2026
+
+Mac and Android. [Download](../../releases/tag/v1.6)
+
+- **Free music:** songs, recordings and live radio that play without an account and go on in the background, also with the screen off. It is on Home under Free, in Search, under Add music and on each raag's page.
+  - *Radio:* Vividh Bharati, Raagam, FM Gold and FM Rainbow from All India Radio, and Radio Paradise
+  - *Songs:* Audius, where artists share their own music
+  - *Recordings:* classical singers, small labels and live concerts from the Internet Archive
+- **Where it plays from:** the player names the source of each song. When a YouTube Music song starts without Premium, Raag says that ads may show and, on a phone, that it stops when you leave Raag.
+- **The day in raags:** press the raag card on Home to see all eight raags, from sunrise to the hours before dawn, and play any of them.
+- **A page for each raag:** why it belongs to that hour, what to listen for, film songs based on it, and classical recordings.
+- **Mac:** Raag now comes as a DMG, and one command in Terminal installs or updates it. See [Install](README.md#install).
+- The raag card now changes by itself when the hour does.
+- Signed out: Library says that your playlists stay on this device and do not sync.
+- Fixed: after signing out, Home still showed shortcuts to that account's own playlists. Raag also notices now when a sign-in ran out while it was closed.
+
 ## 1.5.1, 25 December 2026
 
 Mac and Android. [Download](../../releases/tag/v1.5.1)

@@ -154,11 +154,23 @@ small { font-size: 13px }
 .quick-item .art { width: 48px; border-radius: 50%; box-shadow: 0 0 0 1px rgb(var(--ink) / .12) }
 .quick-item.here .art { box-shadow: 0 0 0 2px var(--accent) }
 .quick-item .row-title { font-size: 14.500px } .quick-item .row-sub { font-size: 12.500px }
-.hour { margin-top: 18px; border-radius: 32px; padding: 20px 22px; min-height: 186px; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; overflow: hidden; background:
+.hour { margin-top: 18px; border-radius: 32px; padding: 60px 22px 20px; min-height: 186px; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; overflow: hidden; background:
   radial-gradient(90% 150% at 0 0, color-mix(in srgb, var(--second) 42%, transparent), transparent 70%), radial-gradient(80% 160% at 100% 100%, color-mix(in srgb, var(--accent) 38%, transparent), transparent 72%), var(--fill) }
 .hour > div { position: relative; min-width: 0 }
 .hour p { font-size: 14.500px; color: rgb(var(--ink) / .84) }
 .hour h1 { font-size: clamp(28px, 7.500cqw, 40px); margin: 2px 0 4px; font-weight: 680 }
+.hour-open { position: relative; min-width: 0; display: grid; justify-items: start; text-align: left; font-size: 14.500px; color: rgb(var(--ink) / .84) }
+.hour-open strong { font-size: clamp(28px, 7.500cqw, 40px); line-height: 1.150; margin: 2px 0 4px; font-weight: 680; color: var(--text) }
+.hour-open em { font-style: normal; font-weight: 600; margin-top: 8px; color: var(--accent) }
+.day { list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 4px }
+.day-raag { display: flex; align-items: center; gap: 8px; border-radius: 26px; padding: 6px 10px 6px 4px }
+.day-open { flex: 1; min-width: 0; text-align: left; display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; padding: 8px 6px }
+.day-open i { grid-row: 1 / 4; justify-self: center; align-self: center; width: 14px; height: 14px; border-radius: 50%; background: color-mix(in srgb, var(--accent) var(--w), var(--second)) }
+.day-raag.now i { width: 20px; height: 20px }
+.day-hours, .day-mood { color: var(--text-2); font-size: 14px } .day-raag.now .day-hours { color: var(--accent); font-weight: 600 }
+.day-name { font-size: 20px; font-weight: 640; overflow-wrap: anywhere } .day-name span { font-weight: 500; font-size: 17px; margin-left: 6px; color: var(--text-2) }
+.raag-notes { display: grid; gap: 14px; margin: 20px 2px 22px } .raag-notes dt { font-weight: 620; margin-bottom: 2px } .raag-notes dd { margin: 0; color: var(--text-2); max-width: 62ch }
+.raag-head + .raag-notes + .choice { max-width: 420px; margin-bottom: 12px }
 .hour-deva { position: absolute; right: 22px; top: 12px; font-family: 'Anek Devanagari Variable'; font-weight: 700; font-size: min(52px, calc((100cqw - 90px) / var(--n))); line-height: 1.35; white-space: nowrap; color: var(--text); opacity: .2; pointer-events: none }
 .play { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; flex: none; background: rgb(var(--ink) / .1); transition: transform .22s var(--spring) }
 .play.accent { background: var(--accent); color: var(--on-accent); box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 6px 18px color-mix(in srgb, var(--accent) 26%, transparent) }
@@ -242,7 +254,10 @@ input::placeholder { color: var(--text-3) }
 [data-platform='android'] .full { visibility: visible; will-change: transform }
 [data-covered] #scroller .bars i { animation-play-state: paused }
 .full-top { display: flex; align-items: center; justify-content: space-between; margin: 0 -10px }
-.full-top span { flex: 1; padding-left: 44px; text-align: center; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2) }
+.full-from { flex: 1; min-width: 0; padding-left: 44px; text-align: center; font-size: 14px; line-height: 1.35; color: var(--text-2) } .full-from b, .full-from i { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal } .full-from b { font-weight: 600; color: var(--text) } .full-from i { font-size: 13px }
+.mini-sub { display: flex; align-items: center; gap: 8px; min-width: 0 } .mini-sub .row-sub { min-width: 0 }
+.source { flex: none; padding: 1px 8px; border-radius: 9px; background: var(--fill); color: var(--text-2); font-size: 12px; line-height: 17px }
+.live { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--text-2) } .live::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--accent) } .full .live { min-height: 44px } .mini-seek .live { grid-column: 1 / -1 }
 .full .ibtn { color: rgb(var(--ink) / .86) } .full .ibtn[aria-pressed='true'], .full .lit { color: var(--accent) }
 .full-main { display: flex; flex-direction: column; justify-content: space-evenly; min-height: 0; gap: 12px; padding-bottom: calc(100px + var(--bottom)); max-width: 460px; width: 100%; margin: 0 auto }
 /* The strip holds this cover and its neighbours, 28px apart (GAP in chrome.tsx). */
@@ -346,6 +361,8 @@ input::placeholder { color: var(--text-3) }
 .ghost, .art.ghost { background: rgb(var(--ink) / .08); animation: breathe 1.100s ease-in-out infinite alternate } .ghost.line { height: 12px; width: 72%; border-radius: 6px; margin: 4px 0 } .ghost.short { width: 44% } .row > .art.ghost { width: 48px; margin-right: 13px }
 .toasts { position: absolute; inset: auto 0 calc(var(--dock) + var(--bottom) + 8px); display: grid; place-items: center; z-index: 30; pointer-events: none; padding: 0 20px }
 .toast { border-radius: 24px; padding: 13px 22px; background: color-mix(in srgb, var(--solid) 82%, transparent); animation: rise .3s var(--glide); max-width: 520px; text-align: center }
+.full.open ~ .toasts { inset: calc(var(--top) + 62px) 0 auto }      /* Clear of the play button. */
+.toast.titled { display: grid; justify-items: center; gap: 4px; border-radius: 26px; padding: 16px 24px; max-width: 400px; line-height: 1.4; pointer-events: auto } .titled strong { font-size: 16px } .titled span { font-size: 14.500px; color: var(--text-2) } .titled .text-btn { padding: 8px 4px 2px; font-size: 14.500px; font-weight: 600; color: var(--accent) }
 
 .sidebar { display: none }
 
@@ -385,6 +402,7 @@ input::placeholder { color: var(--text-3) }
   .tracks .row-main { gap: 16px } .tracks .row-text { flex: 1.300 }
   .tracks .row-album { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text-3); text-align: left }
   /* Room for the raag's own script beside its name instead of above it. */
+  .day { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 8px 14px } .raag-notes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px }
   .hour { padding: 28px 30px } .hour-deva { right: 126px; top: 50%; transform: translateY(-52%); opacity: .17; font-size: min(116px, calc((100cqw - var(--gutter) * 2 - 600px) / var(--n) * 1.080)) }
 }
 @container page (min-width: 1280px) { .quick[data-count='6'] { grid-template-columns: repeat(6, minmax(0, 1fr)) } }

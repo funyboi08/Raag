@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { call, on, platform } from '../lib/bridge'
 import { load, save } from '../lib/db'
+import { opensForAll } from '../lib/lastHome'
 import { hash } from '../lib/text'
 import type { Card, ImportedList, Playlist, Track } from '../lib/types'
 import { useUI } from './ui'
@@ -19,6 +20,8 @@ interface Library extends Saved {
   like(track: Track): boolean
   played(track: Track): void
   visited(card: Card): void
+  /** Drops the shortcuts to an account's own playlists. What was saved in Raag stays. */
+  leaveAccount(): void
   replaceTrack(oldId: string, track: Track): void
   scanDevice(pick: boolean): Promise<void>
 }
@@ -73,6 +76,7 @@ export const useLibrary = create<Library>((set, get) => ({
   },
   played(track) { set(s => ({ recents: [track, ...s.recents.filter(t => t.id !== track.id)].slice(0, 60) })) },
   visited(card) { set(s => ({ places: [card, ...s.places.filter(c => c.id !== card.id)].slice(0, 20) })) },
+  leaveAccount() { set(s => (s.places.every(opensForAll) ? s : { places: s.places.filter(opensForAll) })) },
   replaceTrack(oldId, track) {
     const swap = (list: Track[]) => (list.some(t => t.id === oldId) ? list.map(t => (t.id === oldId ? track : t)) : list)
     set(s => ({ playlists: s.playlists.map(p => { const tracks = swap(p.tracks); return tracks === p.tracks ? p : { ...p, tracks } }), liked: swap(s.liked), recents: swap(s.recents) }))

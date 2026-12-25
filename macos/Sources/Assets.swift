@@ -26,7 +26,7 @@ final class Assets: NSObject, WKURLSchemeHandler {
 
     private func send(_ task: WKURLSchemeTask, _ url: URL, _ data: Data, _ type: String, cache: Bool) {
         let headers = ["Content-Type": type.hasPrefix("text") ? type + "; charset=utf-8" : type, "Content-Length": String(data.count), "Cache-Control": cache ? "max-age=86400" : "no-cache",
-                       "Content-Security-Policy": "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'"]
+                       "Content-Security-Policy": "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self' https://api.audius.co https://archive.org"]
         task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!)
         task.didReceive(data)
         task.didFinish()

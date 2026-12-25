@@ -6,9 +6,9 @@ import { playAll, playSong, usePlayer } from '../store/player'
 import { useUI } from '../store/ui'
 import { Art, Bars, cx, IconButton, placeIcon } from './bits'
 
-interface RowProps { track: Track; onPlay(): void; onMenu(): void; number?: number; plain?: boolean }
+interface RowProps { track: Track; onPlay(): void; onMenu(): void; number?: number; plain?: boolean; sub?: string }
 
-export const Row = memo(function Row({ track, onPlay, onMenu, number, plain }: RowProps) {
+export const Row = memo(function Row({ track, onPlay, onMenu, number, plain, sub }: RowProps) {
   const [here, moving] = usePlayer(useShallow(s => { const on = s.queue[s.index]?.id === track.id; return [on, on && s.status === 'playing'] }))
   return (
     <div className={cx('row', here && 'here', track.missing && 'missing')}>
@@ -17,9 +17,9 @@ export const Row = memo(function Row({ track, onPlay, onMenu, number, plain }: R
         {plain && number !== undefined && <span className="row-number">{here ? <Bars still={!moving} /> : number}</span>}
         <span className="row-text">
           <span className="row-title">{track.title}</span>
-          <span className="row-sub">{track.missing ? 'No match found' : track.artist || 'Unknown artist'}</span>
+          <span className="row-sub">{track.missing ? 'No match found' : sub ?? (track.artist || 'Unknown artist')}</span>
         </span>
-        {track.album && <span className="row-album">{track.album}</span>}
+        {track.album && !sub && <span className="row-album">{track.album}</span>}
         {here && !plain && <Bars still={!moving} />}
         {!!track.duration && <span className="row-time">{clockText(track.duration)}</span>}
       </button>
@@ -31,7 +31,7 @@ export const Row = memo(function Row({ track, onPlay, onMenu, number, plain }: R
 const ROW = 64
 
 /** Draws only the rows near the viewport, so a 5,000-song list scrolls like a short one. */
-export function TrackList({ tracks, from, playlistId, plain, onEnd }: { tracks: Track[]; from?: Card; playlistId?: string; plain?: boolean; onEnd?(): void }) {
+export function TrackList({ tracks, from, playlistId, plain, sub, onEnd }: { tracks: Track[]; sub?(t: Track): string; from?: Card; playlistId?: string; plain?: boolean; onEnd?(): void }) {
   const box = useRef<HTMLDivElement>(null)
   const [range, setRange] = useState<[number, number]>([0, 24])
   const end = useRef(onEnd)
@@ -59,16 +59,16 @@ export function TrackList({ tracks, from, playlistId, plain, onEnd }: { tracks: 
       <div style={{ transform: `translateY(${range[0] * ROW}px)` }}>
         {tracks.slice(range[0], range[1]).map((t, i) => {
           const index = range[0] + i
-          return <Row key={index + t.id} track={t} number={index + 1} plain={plain} onPlay={() => playAll(tracks, index, from)} onMenu={() => useUI.getState().set({ sheet: { name: 'track', track: t, playlistId, index } })} />
+          return <Row key={index + t.id} track={t} number={index + 1} plain={plain} sub={sub?.(t)} onPlay={() => playAll(tracks, index, from)} onMenu={() => useUI.getState().set({ sheet: { name: 'track', track: t, playlistId, index } })} />
         })}
       </div>
     </div>
   )
 }
 
-export const Tile = memo(function Tile({ card }: { card: Card }) {
+export const Tile = memo(function Tile({ card, onPress }: { card: Card; onPress?(): void }) {
   return (
-    <button type="button" className={cx('tile', card.kind === 'artist' && 'round')} onClick={() => (card.track ? playSong(card.track) : useUI.getState().openCard(card))}>
+    <button type="button" className={cx('tile', card.kind === 'artist' && 'round')} onClick={onPress ?? (() => (card.track ? playSong(card.track) : useUI.getState().openCard(card)))}>
       <Art url={card.art} seed={card.title} px={176} />
       <span className="tile-title">{card.title}</span>
       <span className="tile-sub">{card.subtitle}</span>

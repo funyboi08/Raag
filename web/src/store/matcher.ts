@@ -1,12 +1,12 @@
 import { create } from 'zustand'
 import { ytm } from '../lib/bridge'
 import { bestMatch } from '../lib/match'
-import type { Shelf, Track } from '../lib/types'
+import { ready, type Shelf, type Track } from '../lib/types'
 import { useLibrary } from './library'
 
 /** Finds something playable for an imported song: a file on this device first, then YouTube Music. */
 export async function resolve(track: Track): Promise<Track> {
-  if (track.videoId || track.localId) return track
+  if (ready(track)) return track
   const local = bestMatch(track, useLibrary.getState().device)
   let found = local
   if (!found) {
@@ -31,7 +31,7 @@ export async function matchPlaylist(id: string) {
   if (useMatching.getState().id) return
   for (let next = queue.shift(); next; next = queue.shift()) {
     for (let fails = 0; fails < 3;) {
-      const open = useLibrary.getState().playlists.find(p => p.id === next)?.tracks.filter(t => !t.videoId && !t.localId && !t.missing) ?? []
+      const open = useLibrary.getState().playlists.find(p => p.id === next)?.tracks.filter(t => !ready(t) && !t.missing) ?? []
       useMatching.setState({ id: next, left: open.length })
       if (!open.length) break
       const done = await Promise.allSettled(open.slice(0, 3).map(resolve))

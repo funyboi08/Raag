@@ -1,5 +1,6 @@
 /* Development only: lets the interface run in a plain browser with made-up songs. Never part of a release build. */
 import { emit, useWebStandIn } from './bridge'
+import { filmTracks, PRAHARS } from './prahar'
 import type { Card, Shelf, Track } from './types'
 
 const NAMES = ['Kesar', 'Sanjh Ka Tara', 'Neel', 'Boondein', 'Dhoop', 'Long Way to Jaisalmer', 'Gulmohar', 'रात की रानी', 'Tanpura at Six', 'Monsoon Letters', 'Chhat', 'Mehfil']
@@ -9,6 +10,8 @@ const song = (t: Track): Card => ({ kind: 'song', id: t.id, title: t.title, subt
 const cards = (n: number, kind: Card['kind'] = 'playlist'): Card[] => Array.from({ length: 9 }, (_, i) => ({ kind, id: `VLdemo${n}${i}`, title: NAMES[(i * 5 + n) % 12], subtitle: 'Stand-in playlist' }))
 const home: Shelf[] = [{ title: 'Song mixes', layout: 'songs', items: tracks.slice(0, 12).map(song) }, { title: 'Made for a slow evening', layout: 'cards', items: cards(1) }, { title: 'Artists to know', layout: 'cards', items: cards(2, 'artist') }]
 
+const film = (q: string): Shelf[] | undefined => { const all = PRAHARS.flatMap(filmTracks), i = all.findIndex(t => `${t.title} ${t.artist}` === q); return i < 0 ? undefined : [{ title: 'Songs', layout: 'songs', items: [song({ ...all[i], id: 'yt:demo' + i, videoId: 'demo' + i, duration: 200 + i })] }] }
+
 export function install() {
   let now = { id: '', at: 0, of: 0, on: false }
   setInterval(() => { if (!now.on) return; now.at += 0.5; emit('ytm.time', { at: now.at, of: now.of, videoId: now.id }); if (now.at >= now.of) { now.on = false; emit('ytm.state', { state: 'ended', ad: false, videoId: now.id }) } }, 500)
@@ -17,7 +20,7 @@ export function install() {
     switch (m) {
       case 'status': return new URLSearchParams(location.search).has('devices') ? { signedIn: true, name: 'Example', photo: '', premium: true, id: 'example' } : { signedIn: false, name: '', photo: '', premium: false, id: '' }
       case 'home': return { shelves: home }
-      case 'search': return [{ title: 'Songs', layout: 'songs', items: tracks.slice(0, 20).map(song) }]
+      case 'search': return film(p.query) ?? [{ title: 'Songs', layout: 'songs', items: tracks.slice(0, 20).map(song) }]
       case 'suggest': { const q = p.query.toLowerCase(); return { words: NAMES.filter(n => n.toLowerCase().includes(q)).map(n => n.toLowerCase()).slice(0, 5), items: tracks.filter(t => t.title.toLowerCase().includes(q)).slice(0, 4).map(song) } }
       case 'moods': return ['Romance', 'Feel good', 'Party', 'Relax', 'Commute', 'Focus', 'Sleep', 'Monsoon', 'Country & Americana', 'Hindustani classical', 'Dance & electronic', 'Indie'].map(title => ({ title, color: '#fff', id: 'm' + title }))
       case 'mood': return home.slice(1)
@@ -37,7 +40,14 @@ export function install() {
   const outputs = { many: true, ask: false, panel: false, list: [output('a', 'MacBook Air Speakers', 'builtin', false, 0.6), output('b', 'Example Buds 3', 'bluetooth', true, 0.7), output('c', 'Kitchen speaker with a rather long name', 'bluetooth', true, 0.4)] }
   const other = { id: '00000000000000aa', name: 'Example Phone', kind: 'android', near: true, same: true, known: false, on: false, asking: '', code: '', offset: 0 }
   const devices = () => emit('link.devices', { running: true, blocked: false, me: '00000000000000bb', list: [{ ...other }] })
+  const file = { id: '', at: 0, of: 0, on: false }
+  const fileState = (state: string) => emit('device.state', { id: file.id, state })
+  setInterval(() => { if (file.on) emit('device.time', { id: file.id, at: (file.at += 0.5), of: file.of }) }, 500)
   const shellDoes: Record<string, (p: any) => void> = {
+    'device.load': p => { Object.assign(file, { id: p.id, at: p.at, of: p.id.startsWith('radio:') ? 0 : 240, on: true }); setTimeout(() => fileState('playing'), 200) },
+    'device.play': () => { if (file.id) { file.on = true; fileState('playing') } },
+    'device.pause': () => { if (file.on) { file.on = false; fileState('paused') } },
+    'device.seek': p => { file.at = p.at },
     'outputs.play': p => outputs.list.forEach(o => { o.on = p.ids.includes(o.id) }),
     'link.start': () => setTimeout(devices, 300),
     'link.connect': () => { Object.assign(other, { asking: 'them', code: '4821' }); devices(); setTimeout(() => { Object.assign(other, { asking: '', code: '', known: true, on: true }); devices(); emit('link.message', { id: other.id, offset: 0, data: { k: 'last', queue: tracks.slice(4, 30), index: 2, at: 83, when: Date.now(), playing: true } }) }, 2500) },

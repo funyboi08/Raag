@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { platform, ytm } from '../lib/bridge'
+import { isLive, sourceOf } from '../lib/free'
 import { clockText, plural } from '../lib/text'
 import { artTint } from '../lib/art'
 import { draggable, heading, phone, Slide, stretch } from '../lib/motion'
@@ -82,6 +83,8 @@ function Thread() {
   return <span className="thread" aria-hidden><i ref={el} /></span>
 }
 
+const useSlow = () => usePlayer(s => s.slow && s.status === 'loading')
+
 function PlayButton({ size, className }: { size: number; className?: string }) {
   const status = usePlayer(s => s.status), on = status === 'playing' || status === 'loading'
   return <button type="button" className={cx('play', className, status === 'loading' && 'busy')} aria-label={on ? 'Pause' : 'Play'} onClick={e => { e.stopPropagation(); toggle() }}><Icon name={on ? 'pause' : 'play'} size={size} /></button>
@@ -106,7 +109,7 @@ const covered = (on: boolean) => {
 const lift = (el: HTMLElement) => { el.dataset.moving = ''; covered(false) }
 
 export function MiniPlayer() {
-  const track = useCurrent(), tint = useTint(), ad = usePlayer(s => s.ad), volume = usePlayer(s => s.volume)
+  const track = useCurrent(), tint = useTint(), ad = usePlayer(s => s.ad), slow = useSlow(), volume = usePlayer(s => s.volume)
   const el = useRef<HTMLElement>(null), open = () => useUI.getState().set({ full: true })
   const has = !!track
   useEffect(() => {
@@ -139,10 +142,10 @@ export function MiniPlayer() {
   if (!track) return null
   return (
     <section ref={el} className="mini glass blur" style={{ '--tint': tint } as CSSProperties} aria-label="Now playing">
-      <button type="button" className="mini-open" onClick={open} aria-label={`Open player: ${track.title} by ${track.artist}`}>
+      <button type="button" className="mini-open" onClick={open} aria-label={`Open player: ${track.title} by ${track.artist}, from ${sourceOf(track).name}`}>
         <span className="mini-song">
           <Art url={track.art} seed={track.title} px={56} eager />
-          <span className="row-text"><span className="row-title">{track.title}</span><span className="row-sub">{ad ? 'Ad playing on YouTube Music' : track.artist}</span></span>
+          <span className="row-text"><span className="row-title">{track.title}</span><span className="mini-sub"><span className="row-sub">{ad ? 'Ad playing on YouTube Music' : slow ? `Waiting for ${sourceOf(track).name}` : track.artist}</span>{!ad && !slow && <span className="source">{sourceOf(track).short}</span>}</span></span>
         </span>
       </button>
       <div className="mini-mid">
@@ -153,7 +156,7 @@ export function MiniPlayer() {
           <IconButton label="Next" icon="next" size={20} onClick={() => next()} />
           <Repeat />
         </div>
-        <div className="mini-seek"><Seek /><Times /></div>
+        <div className="mini-seek">{isLive(track) ? <p className="live">Live</p> : <><Seek /><Times /></>}</div>
       </div>
       <div className="mini-end">
         <LikeButton />
@@ -189,7 +192,7 @@ function Repeat() {
 function Lyrics() {
   const track = useCurrent()
   const { data, error, retry } = useRemote(track?.videoId ? 'lyrics:' + track.videoId : null, () => ytm<{ text: string; source: string } | null>('lyrics', { videoId: track!.videoId }))
-  if (!track?.videoId) return <p className="quiet">Lyrics come from YouTube Music, so songs from this device have none.</p>
+  if (!track?.videoId) return <p className="quiet">Lyrics come from YouTube Music, so {track?.free ? 'free music' : 'songs from this device'} {track?.free ? 'has' : 'have'} none.</p>
   if (error) return <p className="quiet">{error} <button className="text-btn" onClick={retry}>Try again</button></p>
   if (data === undefined) return <p className="quiet">Loading lyrics</p>
   if (!data) return <p className="quiet">YouTube Music has no lyrics for this song.</p>
@@ -275,7 +278,7 @@ function Panel({ ready, onPick, pager }: { ready: boolean; onPick(): boolean; pa
 }
 
 export function NowPlaying() {
-  const track = useCurrent(), open = useUI(s => s.full), tint = useTint(), ad = usePlayer(s => s.ad), sleep = usePlayer(s => s.sleep)
+  const track = useCurrent(), open = useUI(s => s.full), tint = useTint(), ad = usePlayer(s => s.ad), slow = useSlow(), sleep = usePlayer(s => s.sleep)
   const [raised, setRaised] = useState(false), [ready, setReady] = useState(false)
   const el = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), pager = useRef<HTMLDivElement>(null)
   const drawer = useRef<Slide>(undefined), covers = useRef<Slide>(undefined), panelSpeed = useRef(0)
@@ -373,7 +376,7 @@ export function NowPlaying() {
       <Wash tint={tint} />
       <header className="full-top">
         <IconButton label="Close player" icon="down" size={26} onClick={close} />
-        <span>{track.album ?? ''}</span>
+        <span className="full-from"><b>From {sourceOf(track).name}</b>{track.album && track.album !== sourceOf(track).name && <i>{track.album}</i>}</span>
         <IconButton label="Sleep timer" icon="moon" size={21} on={sleep !== null} onClick={() => ui.set({ sheet: { name: 'sleep' } })} />
         <IconButton label="More" icon="dots" size={22} onClick={() => ui.set({ sheet: { name: 'track', track } })} />
       </header>
@@ -381,10 +384,10 @@ export function NowPlaying() {
         <Covers slide={covers} />
         <div className="full-controls">
           <div className="full-title">
-            <div key={track.id} className="arrive"><h1>{track.title}</h1><p>{ad ? <button className="text-btn" onClick={showAd}>Ad on YouTube Music. Open it</button> : track.artist}</p></div>
+            <div key={track.id} className="arrive"><h1>{track.title}</h1><p>{ad ? <button className="text-btn" onClick={showAd}>Ad on YouTube Music. Open it</button> : slow ? `Waiting for ${sourceOf(track).name}. It is slow right now.` : track.artist}</p></div>
             <LikeButton glass />
           </div>
-          <Seek /><Times />
+          {isLive(track) ? <p className="live">Live</p> : <><Seek /><Times /></>}
           <div className="transport">
             <Shuffle size={22} />
             <IconButton label="Previous" icon="previous" size={32} onClick={() => previous()} />

@@ -19,7 +19,7 @@ export const SERVICES: { id: Exclude<Service, 'file'>; name: string; color: stri
   { id: 'apple', name: 'Apple Music', color: '#E04F6F' },
   { id: 'amazon', name: 'Amazon Music', color: '#2C8FB8' },
 ]
-export const serviceName = (id: string) => SERVICES.find(s => s.id === id)?.name ?? (id === 'file' ? 'a file' : 'Raag')
+export const serviceName = (id: string) => SERVICES.find(s => s.id === id)?.name ?? (id === 'file' ? 'a file' : id === 'free' ? 'free music' : 'Raag')
 
 /** Slides up from the foot of a phone, and can be pulled back down. On a wide window it opens in the middle. */
 export function Sheets() {
@@ -166,7 +166,7 @@ function TrackMenu({ track, playlistId, index }: { track: Track; playlistId?: st
       <Item icon={liked ? 'heartOn' : 'heart'} onClick={act(() => ui.say(useLibrary.getState().like(track) ? 'Added to liked songs' : 'Removed from liked songs'))}>{liked ? 'Remove from liked songs' : 'Add to liked songs'}</Item>
       <Item icon="plus" onClick={() => ui.set({ sheet: { name: 'addTo', tracks: [track] } })}>Add to playlist</Item>
       <Item icon="queue" onClick={act(() => { playNext(track); ui.say('Playing next') })}>Play next</Item>
-      {track.videoId && <Item icon="radio" onClick={act(() => void playSong(track))}>Play songs like this</Item>}
+      {(track.videoId || track.free?.startsWith('audius:')) && <Item icon="radio" onClick={act(() => void playSong(track))}>Play songs like this</Item>}
       {track.videoId && ytmApp && <Item icon="download" onClick={act(() => void call('ytm.app', { videoId: track.videoId }).catch(e => ui.say(e.message)))}>Download in the YouTube Music app</Item>}
       {track.albumId && <Item icon="library" onClick={() => ui.go({ name: 'collection', id: track.albumId!, kind: 'album', title: track.album ?? 'Album', art: track.art })}>Go to album</Item>}
       {track.artistId && <Item icon="user" onClick={() => ui.go({ name: 'collection', id: track.artistId!, kind: 'artist', title: track.artist })}>Go to artist</Item>}

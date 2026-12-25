@@ -7,6 +7,8 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
+import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -17,11 +19,18 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 
-/** Songs stored on this phone, listed by Android's media library and played by its own decoder. */
+/** Songs stored on this phone, listed by Android's media library, and free music from the web. Both play in Android's own player, so they go on in the background. */
 class DeviceMusic(private val context: Context, private val emit: (String, JSONObject) -> Unit) {
     private val source = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
     private val main = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
+    private var ready = false
+    private var web = false
+    private var slow: WebSource? = null
+    private var wanted = false           // Whether it should play once it is ready.
+    private val wifi = context.applicationContext.getSystemService(WifiManager::class.java).let {
+        @Suppress("DEPRECATION") it.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "raag:stream").apply { setReferenceCounted(false) }
+    }
     private var id = ""
     private var level = 1f
     private val sound = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
@@ -37,7 +46,8 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
     private val ticker = object : Runnable {
         override fun run() {
             val p = player ?: return
-            if (p.isPlaying) emit("device.time", JSONObject().put("id", id).put("at", p.currentPosition / 1000.0).put("of", p.duration / 1000.0))
+            // Live radio has no length.
+            if (p.isPlaying) emit("device.time", JSONObject().put("id", id).put("at", p.currentPosition / 1000.0).put("of", p.duration.coerceAtLeast(0) / 1000.0))
             main.postDelayed(this, 500)
         }
     }
@@ -65,19 +75,32 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
 
     private fun state(s: String) = emit("device.state", JSONObject().put("id", id).put("state", s))
 
-    fun load(key: String, at: Double): Boolean {
+    fun load(key: String, at: Double, url: String = ""): Boolean {
         release()
-        id = key
-        val uri = ContentUris.withAppendedId(source, key.toLongOrNull() ?: return false)
+        id = key; wanted = true
+        web = url.startsWith("https://")
+        val uri = if (web) Uri.parse(url) else ContentUris.withAppendedId(source, key.toLongOrNull() ?: return false)
         val p = MediaPlayer()
         return try {
             p.setAudioAttributes(sound)
             p.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
-            p.setDataSource(context, uri)
+            if (web && WebSource.suits(url)) p.setDataSource(WebSource(url) { waits -> main.post { if (player === p && ready && wanted) state(if (waits) "loading" else "playing") } }.also { slow = it })
+            else if (web) p.setDataSource(url) else p.setDataSource(context, uri)
             p.setVolume(level, level)
-            p.setOnPreparedListener { if (at > 0) it.seekTo((at * 1000).toLong(), MediaPlayer.SEEK_CLOSEST); play(); main.post(ticker) }
+            p.setOnPreparedListener { if (at > 0) it.seekTo((at * 1000).toLong(), MediaPlayer.SEEK_CLOSEST); ready = true; if (wanted) play(); main.post(ticker) }
             p.setOnCompletionListener { PlaybackService.stayAwake(context); state("ended") }
-            p.setOnErrorListener { _, _, _ -> state("paused"); true }
+            p.setOnErrorListener { _, _, _ ->
+                ready = false
+                if (web) emit("device.error", JSONObject().put("id", id)) else state("paused")
+                true
+            }
+            if (web) {
+                p.setOnInfoListener { it, what, _ ->
+                    if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START) state("loading")
+                    else if (what == MediaPlayer.MEDIA_INFO_BUFFERING_END) state(if (it.isPlaying) "playing" else "paused")
+                    false
+                }
+            }
             p.prepareAsync()
             player = p
             true
@@ -86,13 +109,20 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
 
     fun play() {
         val p = player ?: return
-        interrupted = false
+        interrupted = false; wanted = true
+        if (!ready) return state("loading")
         if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return state("paused")
+        if (web) wifi.acquire()      // The connection has to stay up while the screen is off.
         p.start(); state("playing")
     }
 
-    fun pause() { interrupted = false; player?.takeIf { it.isPlaying }?.let { it.pause(); state("paused") } }
-    fun seek(at: Double) { player?.seekTo((at * 1000).toLong(), MediaPlayer.SEEK_CLOSEST) }
+    fun pause() {
+        interrupted = false; wanted = false
+        if (wifi.isHeld) wifi.release()
+        val p = player ?: return
+        if (!ready) state("paused") else if (p.isPlaying) { p.pause(); state("paused") }
+    }
+    fun seek(at: Double) { player?.takeIf { ready }?.seekTo((at * 1000).toLong(), MediaPlayer.SEEK_CLOSEST) }
     fun volume(v: Double) { level = v.toFloat().coerceIn(0f, 1f); player?.setVolume(level, level) }
-    fun release() { main.removeCallbacks(ticker); player?.release(); player = null; audio.abandonAudioFocusRequest(focus) }
+    fun release() { main.removeCallbacks(ticker); slow?.close(); slow = null; player?.release(); player = null; ready = false; if (wifi.isHeld) wifi.release(); audio.abandonAudioFocusRequest(focus) }
 }

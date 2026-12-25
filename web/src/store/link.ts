@@ -1,9 +1,10 @@
 import { create } from 'zustand'
 import { call, on, platform, ytm } from '../lib/bridge'
 import { load, save } from '../lib/db'
+import { isLive } from '../lib/free'
 import { newer, nowAt, packed, unpacked, type Shared } from '../lib/together'
 import type { Track } from '../lib/types'
-import { adopt, clock, current, next, others, songKey, toggle, usePlayer } from './player'
+import { adopt, clock, current, next, others, ownPlayer, songKey, toggle, usePlayer } from './player'
 import { useSettings } from './settings'
 import { useUI } from './ui'
 
@@ -268,7 +269,7 @@ function nudge() {
 on('ytm.time', (e: { videoId: string; at: number; now?: number }) => { const t = current(); if (t?.videoId === e.videoId && !t.localId) beat(e.at, e.now ?? Date.now()) })
 let slid = 0
 on('device.time', (e: { id: string; at: number }) => {
-  if (!get().together.length || current()?.localId !== e.id) return
+  if (!get().together.length || ownPlayer(current()) !== e.id || isLive(current())) return
   if (leading()) return beat(e.at, Date.now())
   if (!base || Date.now() - slid < 3000) return
   // The system's players only jump. A small gap is better left alone than heard as a skip.

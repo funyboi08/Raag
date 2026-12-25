@@ -3,7 +3,7 @@ import AudioToolbox
 import AVFoundation
 import CryptoKit
 
-/// Songs from folders you choose: reads their tags once, then plays them with the system decoder.
+/// Songs from folders you choose: reads their tags once, then plays them with the system decoder. It plays free music from the web too.
 @MainActor
 final class DeviceMusic {
     struct Song: Codable { var id, path, title, artist, album: String; var duration: Double; var changed: Double; var art: Bool }
@@ -14,6 +14,7 @@ final class DeviceMusic {
     private var songs: [String: Song] = [:]
     private let player = AVPlayer()
     private var playing = ""
+    private var web = false, failure: NSKeyValueObservation?, buffer: NSKeyValueObservation?, slow: WebSource?
     private var observers: [Any] = []
     private let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Raag", isDirectory: true)
     private var index: URL { home.appendingPathComponent("device.json") }
@@ -24,8 +25,9 @@ final class DeviceMusic {
         if let d = try? Data(contentsOf: index), let list = try? JSONDecoder().decode([Song].self, from: d) { songs = Dictionary(list.map { ($0.id, $0) }) { $1 } }
         observers.append(player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) { [weak self] t in
             MainActor.assumeIsolated {
-                guard let self, self.player.timeControlStatus == .playing, let of = self.player.currentItem?.duration.seconds, of.isFinite else { return }
-                self.onEvent?("device.time", ["id": self.playing, "at": t.seconds, "of": of])
+                guard let self, self.player.timeControlStatus == .playing, let of = self.player.currentItem?.duration.seconds, of.isFinite || self.web else { return }
+                // Live radio has no length.
+                self.onEvent?("device.time", ["id": self.playing, "at": t.seconds.isFinite ? t.seconds : 0, "of": of.isFinite ? of : 0])
             }
         } as Any)
         observers.append(player.observe(\.timeControlStatus) { [weak self] _, _ in
@@ -161,13 +163,46 @@ final class DeviceMusic {
         return try? Data(contentsOf: covers.appendingPathComponent(s.id))
     }
 
-    func load(_ id: String, at: Double) -> Bool {
+    /// Plays a file of yours, or free music from its address on the web.
+    func load(_ id: String, at: Double, from address: String? = nil) -> Bool {
+        failure = nil; buffer = nil
+        slow?.close(); slow = nil
+        web = address != nil
+        if let address {
+            guard let url = URL(string: address), url.scheme == "https" else { return false }
+            if WebSource.suits(url) { slow = WebSource(url) }
+            let item = slow?.item() ?? AVPlayerItem(url: url)
+            playing = id
+            failure = item.observe(\.status) { [weak self] item, _ in
+                let failed = item.status == .failed
+                guard failed || item.status == .readyToPlay else { return }
+                Task { @MainActor in
+                    guard let self, self.playing == id else { return }
+                    if failed { self.onEvent?("device.error", ["id": id]) }
+                    else if self.slow != nil { self.startWhenAhead(id) }
+                    // Start with what is here. macOS would first wait until a slow server can keep up to the end.
+                    else if self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate { self.player.playImmediately(atRate: 1) }
+                }
+            }
+            if slow != nil { buffer = item.observe(\.loadedTimeRanges) { [weak self] _, _ in Task { @MainActor in self?.startWhenAhead(id) } } }
+            player.replaceCurrentItem(with: item)
+            if at > 0 { seek(at) }
+            player.play()
+            return true
+        }
         guard let s = songs[id], FileManager.default.fileExists(atPath: s.path) else { return false }
         playing = id
         player.replaceCurrentItem(with: AVPlayerItem(url: URL(fileURLWithPath: s.path)))
         if at > 0 { seek(at) }
         player.play()
         return true
+    }
+    /// With a slow server, the music starts, or goes on after a wait, once a few seconds of it are here.
+    private func startWhenAhead(_ id: String) {
+        guard playing == id, slow != nil, player.timeControlStatus == .waitingToPlayAtSpecifiedRate, let item = player.currentItem, item.status == .readyToPlay else { return }
+        let now = item.currentTime().seconds
+        guard let end = item.loadedTimeRanges.map(\.timeRangeValue).first(where: { $0.start.seconds <= now + 0.5 && $0.end.seconds > now })?.end.seconds else { return }
+        if end - now >= 8 || end >= item.duration.seconds - 1 { player.playImmediately(atRate: 1) }
     }
     func play() { player.play() }
     func pause() { player.pause() }

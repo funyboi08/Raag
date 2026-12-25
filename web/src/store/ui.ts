@@ -7,7 +7,7 @@ export type Route =
   | { name: 'collection'; id: string; kind: CardKind; title: string; art?: string; params?: string }
   | { name: 'playlist'; id: string }
   | { name: 'liked' } | { name: 'device' } | { name: 'accounts' } | { name: 'settings' } | { name: 'downloads' }
-  | { name: 'mood'; mood: Mood }
+  | { name: 'mood'; mood: Mood } | { name: 'day' } | { name: 'free' } | { name: 'raag'; raag: string }
 
 export type Sheet =
   | { name: 'import'; list?: ImportedList }
@@ -17,20 +17,22 @@ export type Sheet =
   | { name: 'playlistMenu'; id: string }
   | { name: 'sleep' } | { name: 'download' } | { name: 'devices' }
 
+/** A message with a heading. `free` offers the free music. */
+export interface Note { title?: string; free?: boolean }
 /** A page, and how far down it was when you left it. */
 export interface Entry { route: Route; top: number }
 interface UI {
   stack: Entry[]
   full: boolean
   sheet: Sheet | null
-  toast: { text: string; key: number } | null
+  toast: ({ text: string; key: number } & Note) | null
   account: { ready: boolean; failed: boolean; signedIn: boolean; name: string; photo: string; premium: boolean; id: string }
   go(route: Route): void
   tab(tab: Tab): void
   back(): boolean
   openCard(card: Card): void
   set(p: Partial<UI>): void
-  say(text: string): void
+  say(text: string, note?: Note): void
 }
 
 const scroller = () => document.getElementById('scroller')
@@ -64,16 +66,17 @@ export const useUI = create<UI>((set, get) => ({
     return true
   },
   openCard(card) {
-    if (card.id.startsWith('raag:')) {
+    if (card.id.startsWith('raag:of:')) get().go({ name: 'raag', raag: card.id.slice(8) })
+    else if (card.id.startsWith('raag:')) {
       const id = card.id.slice(5)
       get().go(id === 'liked' || id === 'device' || id === 'downloads' ? { name: id } : { name: 'playlist', id })
     } else get().go({ name: 'collection', id: card.id, kind: card.kind, title: card.title, art: card.art, params: card.params })
   },
   set,
-  say(text) {
+  say(text, note) {
     const key = ++toastKey
-    set({ toast: { text, key } })
-    setTimeout(() => { if (get().toast?.key === key) set({ toast: null }) }, 3600)
+    set({ toast: { text, key, ...note } })
+    setTimeout(() => { if (get().toast?.key === key) set({ toast: null }) }, note?.title ? 7000 : 3600)
   },
 }))
 ;(window as any).__raagBack = () => useUI.getState().back()

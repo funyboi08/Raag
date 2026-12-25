@@ -1,3 +1,4 @@
+import { isFree } from './free'
 import type { Track } from './types'
 
 /** What devices that play together agree on. The one that acted last leads, and the others stay level with it. */
@@ -31,9 +32,9 @@ export function packed(queue: Track[], index: number): { queue: Track[]; index: 
   const from = Math.max(0, index - 50)
   return {
     index: Math.max(0, index - from),
-    queue: queue.slice(from, from + WINDOW).map(({ title, artist, album, duration, art, videoId, from: service, artistId, albumId, id }) => ({
-      id: videoId ? 'yt:' + videoId : 'imp:' + (id.startsWith('imp:') ? id.slice(4) : id.replace(/\W/g, '')),
-      title, artist, album, duration, art: art?.startsWith('https://') && !art.includes('/device-art/') ? art : undefined, videoId, from: service, artistId, albumId,
+    queue: queue.slice(from, from + WINDOW).map(({ title, artist, album, duration, art, videoId, free, from: service, artistId, albumId, id }) => ({
+      id: videoId ? 'yt:' + videoId : free ? free : 'imp:' + (id.startsWith('imp:') ? id.slice(4) : id.replace(/\W/g, '')),
+      title, artist, album, duration, art: art?.startsWith('https://') && !art.includes('/device-art/') ? art : undefined, videoId, free, from: service, artistId, albumId,
     })),
   }
 }
@@ -43,8 +44,8 @@ const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v 
 /** Reads a queue that came from another device, and trusts nothing about its shape. */
 export function unpacked(list: unknown): Track[] {
   return (Array.isArray(list) ? list.slice(0, WINDOW) : []).flatMap((t: any) => {
-    const title = text(t?.title), id = text(t?.id), videoId = typeof t?.videoId === 'string' && /^[\w-]{6,20}$/.test(t.videoId) ? (t.videoId as string) : undefined, art = text(t?.art, 2000)
+    const title = text(t?.title), id = text(t?.id), videoId = typeof t?.videoId === 'string' && /^[\w-]{6,20}$/.test(t.videoId) ? (t.videoId as string) : undefined, free = !videoId && isFree(t?.free) ? (t.free as string) : undefined, art = text(t?.art, 2000)
     if (!title || !id) return []
-    return [{ id: videoId ? 'yt:' + videoId : 'imp:' + id.replace(/^imp:/, ''), title, artist: text(t.artist) ?? '', album: text(t.album), duration: number(t.duration), art: art?.startsWith('https://') ? art : undefined, videoId, artistId: text(t.artistId), albumId: text(t.albumId) }]
+    return [{ id: videoId ? 'yt:' + videoId : free ? free : 'imp:' + id.replace(/^imp:/, ''), title, artist: text(t.artist) ?? '', album: text(t.album), duration: number(t.duration), art: art?.startsWith('https://') ? art : undefined, videoId, ...(free && { free }), artistId: text(t.artistId), albumId: text(t.albumId) }]
   })
 }

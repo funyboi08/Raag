@@ -1,6 +1,6 @@
 # Raag
 
-One glass music player for macOS and Android. It plays YouTube Music, brings in playlists from Spotify, Apple Music, Amazon Music and YouTube Music, and plays the songs already on your device.
+One glass music player for macOS and Android. It plays YouTube Music, brings in playlists from Spotify, Apple Music, Amazon Music and YouTube Music, and plays the songs already on your device. It also has free music and live radio that need no account.
 
 **[Download the latest version](../../releases/latest)** · [Update notes](CHANGELOG.md)
 
@@ -12,10 +12,14 @@ One glass music player for macOS and Android. It plays YouTube Music, brings in 
 
 Without Premium, YouTube may play ads before a song, and some are long. To skip one, open the player, press **Ad on YouTube Music. Open it**, then press YouTube's own **Skip** button.
 
-Tested in version 1.5.1 on a fresh Android app with no account of any kind:
+**Want no ads, or music with the screen off, without paying?** Press **Free** on Home. That music may be played by everyone, so it needs no account and goes on in the background.
+
+Tested on Android with no account of any kind. The first two rows are from version 1.6, the others from 1.5.1:
 
 | Without any account | Works? |
 | --- | --- |
+| Free live radio and Audius songs | Yes, also after leaving Raag and with the screen off |
+| Free recordings from the Internet Archive | Yes, also after leaving Raag and with the screen off. The Archive's server can be slow, so they may take 15 to 30 seconds to start |
 | Home, search with suggestions, artist pages, covers | Yes |
 | Play full songs from YouTube Music, jump within a song, next, Up next | Yes |
 | Lyrics | Yes |
@@ -38,6 +42,8 @@ On a Mac, searching and playing full songs without an account was tested too.
 ## Features
 
 - **Search as you type:** suggestions first, then songs, artists, albums and playlists
+- **Free music:** live radio, Audius songs and Internet Archive recordings, without an account and in the background
+- **Shows the source:** the player names where each song comes from, and tells you when YouTube Music may show ads
 - **Import playlists** from a Spotify, Apple Music or YouTube Music link, or from a CSV, M3U or text file
 - **Your own files:** MP3, FLAC and more from your phone or Mac, in the same player
 - **Devices:** see each connected speaker and pair of headphones by name and choose where the music plays. A Mac can play on several at once.
@@ -45,7 +51,7 @@ On a Mac, searching and playing full songs without an account was tested too.
 - **Controls everywhere:** lock screen, control panel, media keys, earbuds and headsets
 - **Lyrics and Up next**, a swipe apart
 - **Settings:** light and dark, glass blur, audio quality, data saver, sleep timer, equaliser on Android
-- **Home changes with the hour:** it follows the raag of that part of the day
+- **The day in raags:** Home shows the raag of the hour. Press it for all eight, each with a short note, film songs based on it and classical recordings.
 - **Private:** no server, no tracking, no Raag account
 
 <p align="center"><img src="docs/phone.jpg" width="300" alt="Raag on a phone, with sample songs"></p>
@@ -54,25 +60,49 @@ On a Mac, searching and playing full songs without an account was tested too.
 
 Get the file for your device from [Releases](../../releases/latest).
 
-**Mac** with Apple silicon, macOS 14 or newer:
+### Mac
 
-1. Download `Raag-…-mac-apple-silicon.zip`, open it and drag Raag into Applications.
+You need Apple silicon and macOS 14 or newer. Choose one way.
+
+**With one command.** Open Terminal, paste this and press Return. The same command updates Raag later.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/funyboi08/Raag/main/install.sh | bash
+```
+
+It downloads the latest DMG from Releases, checks it against the list of checksums there and puts Raag in Applications. It asks for no password. Raag has no Apple developer signature, and a Mac does not warn about that for apps installed this way, so read [install.sh](install.sh) first if you want to know what it does.
+
+**With the DMG:**
+
+1. Download `Raag-…-mac-apple-silicon.dmg`, open it and drag Raag onto Applications.
 2. Open Raag. The Mac blocks it the first time, because it has no Apple developer signature.
 3. Go to System Settings, Privacy & Security, scroll down and press Open Anyway. This is needed once.
 
 On a Mac with an Intel processor, [build it yourself](#build). That hasn't been tried.
 
-**Android** 10 or newer:
+### Android
+
+You need Android 10 or newer.
 
 1. Download `Raag-…-android.apk` on the phone and open it.
 2. Allow installing from your browser or files app when Android asks.
 3. Android may warn that it doesn't know the app, because it isn't from the Play Store.
 
-**Updating:** install the new version over the old one. Your library and sign-in stay.
+**From a computer:** with [adb](https://developer.android.com/tools/releases/platform-tools) installed, USB debugging on and the phone connected by USB, this does the same:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/funyboi08/Raag/main/install.sh | bash -s android
+```
+
+### Updating
+
+Install the new version over the old one, in any of these ways. Your library and sign-in stay.
 
 ## How to use
 
 **Play something.** Press Search and type a song, an artist or an album. Results appear as you type. Press one to play it.
+
+**Free music.** Press Free on Home for live radio, Audius songs and Internet Archive recordings. A recording can take up to half a minute to start, and Raag shows that it is waiting. The small player always names the source of the song.
 
 **Sign in to YouTube Music.** You don't have to. If you want your own library, open Settings (the gear), then press Sign in. The page you type into is Google's own. Raag never sees your password.
 
@@ -115,6 +145,7 @@ Raag then finds each song, looking at your own files first and YouTube Music sec
 | Service | Inside Raag's own player | On the service's own page inside Raag |
 | --- | --- | --- |
 | YouTube Music | Yes | Yes |
+| Audius, Internet Archive, All India Radio, Radio Paradise | Yes, without an account | |
 | Songs on this device | Yes | |
 | Spotify, Apple Music, Amazon Music | Imported songs play through YouTube Music or your files | Yes, with your subscription |
 
@@ -129,7 +160,7 @@ Spotify, Apple and Amazon let other apps play their streams only with developer 
 - Settings, Playback, Play saved copies makes Raag play the copy on the device when a song you pick is also saved there. It is off unless you turn it on.
 - Search answers as you type: suggestions and best matches first, then songs, artists, albums and playlists.
 - On Android, if scrolling falls behind on a modest phone, Raag stops blurring what is behind the glass bars and keeps everything else. It tries the full effect again after a week.
-- If YouTube, Spotify, Apple or Amazon change their pages, parts of Raag can stop working until the matching file is updated: `web/src/ytm/parse.ts` for YouTube Music, `web/src/lib/importers.ts` for links, `web/src/engine/reader.ts` for the Import button.
+- If a service changes its pages, parts of Raag can stop working until the matching file is updated: `web/src/ytm/parse.ts` for YouTube Music, `web/src/lib/importers.ts` for links, `web/src/lib/free.ts` for free music and radio, `web/src/engine/reader.ts` for the Import button.
 - YouTube Premium for one person allows [one device at a time](https://support.google.com/youtube/answer/7361503?hl=en), a Two-person plan two and a Family plan six. When YouTube stops a song during Play together, Raag says so and leaves it stopped. Press play to join in again.
 - Your devices talk to each other directly, encrypted, and only on the same Wi-Fi. The key is made when you press Allow. Some guest and office networks keep devices apart, and then they can't find each other. The code is in `Link.swift`, `Link.kt` and `web/src/store/link.ts`.
 - Raag has no server and no tracking. Your library stays on the device.
@@ -163,6 +194,7 @@ The APK you build is signed with your own computer's debug key. Android won't in
 | `android/` | The Android app, in Kotlin |
 | `brand/` | The app icon as PNG and SVG |
 | `scripts/` | Build scripts |
+| `install.sh` | The install command |
 
 ## Licence and copyright
 
@@ -180,10 +212,12 @@ Copyright 2026 funyboi08. Raag is shared under the [Apache License 2.0](LICENSE)
 
 **You may not** use the name Raag as your own brand, or suggest that your version is the official one.
 
-Raag comes without any warranty. These are the terms in short; the [LICENSE](LICENSE) file is what counts. They apply to every version in this repository, including 1.2, 1.3 and 1.5.1.
+Raag comes without any warranty. These are the terms in short; the [LICENSE](LICENSE) file is what counts. They apply to every version in this repository, including the older ones.
 
 ## Credit
 
-The layout follows [Spotify Liquid glass UI](https://www.figma.com/community/file/1515049646126843083/spotify-liquid-glass-ui) by mehdi, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Colours, type, icon and code are Raag's own. Raag is an unofficial app. It is not made or approved by YouTube, Spotify, Apple or Amazon.
+The layout follows [Spotify Liquid glass UI](https://www.figma.com/community/file/1515049646126843083/spotify-liquid-glass-ui) by mehdi, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Colours, type, icon and code are Raag's own. Raag is an unofficial app. It is not made or approved by YouTube, Spotify, Apple, Amazon, Audius, the Internet Archive, All India Radio or Radio Paradise.
+
+Free songs and recordings belong to the people who made them. Raag plays them from the site that offers them and keeps no copy. From the Internet Archive it lists only items with a Creative Commons licence, and concerts by bands that allow sharing.
 
 Fonts and libraries made by others keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

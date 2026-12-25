@@ -169,7 +169,7 @@ final class Shell: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
                 if p["pick"] as? Bool == true, !device.pickFolder(over: window) { return reply(id, device.list()) }
                 reply(id, await device.scan())
             }
-        case "device.load": device.load(p["id"] as? String ?? "", at: p["at"] as? Double ?? 0) ? reply(id) : fail(id, "That file has moved or was deleted.")
+        case "device.load": device.load(p["id"] as? String ?? "", at: p["at"] as? Double ?? 0, from: p["url"] as? String) ? reply(id) : fail(id, "That file has moved or was deleted.")
         case "device.play": device.play(); reply(id)
         case "device.pause": device.pause(); reply(id)
         case "device.seek": device.seek(p["at"] as? Double ?? 0); reply(id)

@@ -1,9 +1,10 @@
 import { create } from 'zustand'
 import { sizedArt } from '../lib/art'
-import { call, on, ytm } from '../lib/bridge'
+import { call, on, platform, ytm } from '../lib/bridge'
 import { load, save } from '../lib/db'
+import { freeUrl, isLive, moreLike, sourceOf } from '../lib/free'
 import { savedCopy } from '../lib/match'
-import type { Card, Track } from '../lib/types'
+import { ready, type Card, type Track } from '../lib/types'
 import { quality, useSettings } from './settings'
 import { useLibrary } from './library'
 import { resolve } from './matcher'
@@ -15,6 +16,8 @@ interface Player {
   index: number
   status: 'idle' | 'loading' | 'playing' | 'paused'
   ad: boolean
+  /** The site this song comes from takes long to send it. */
+  slow: boolean
   shuffle: boolean
   repeat: Repeat
   volume: number
@@ -23,10 +26,12 @@ interface Player {
   sleep: number | 'song' | null
 }
 
-export const usePlayer = create<Player>(() => ({ queue: [], index: -1, status: 'idle', ad: false, shuffle: false, repeat: 'off', volume: 1, autoplay: true, sleep: null }))
+export const usePlayer = create<Player>(() => ({ queue: [], index: -1, status: 'idle', ad: false, slow: false, shuffle: false, repeat: 'off', volume: 1, autoplay: true, sleep: null }))
 const get = usePlayer.getState, set = usePlayer.setState
 export const current = (s: Player = get()): Track | undefined => s.queue[s.index]
 export const useCurrent = () => usePlayer(current)
+/** The name of a song in Raag's own player, which has files and free music. YouTube Music's songs have none. */
+export const ownPlayer = (t?: Track) => t?.localId ?? t?.free
 
 /* Position changes many times a second, so it lives outside React: sliders subscribe and draw it themselves. */
 export const clock = { at: 0, of: 0 }
@@ -71,12 +76,14 @@ export function playAll(tracks: Track[], start = 0, from?: Card, shuffle = get()
   void begin()
 }
 
+const alike = (t: Track) => (t.videoId ? ytm<Track[]>('radio', { videoId: t.videoId }) : moreLike(t))
+
 /** Plays one song, then keeps going with songs like it. */
 export async function playSong(track: Track) {
   playAll([track], 0, undefined, false)
-  if (!track.videoId) return
+  if (!track.videoId && !track.free) return
   try {
-    const more = await ytm<Track[]>('radio', { videoId: track.videoId })
+    const more = await alike(track)
     if (current()?.id !== track.id) return
     const added = more.filter(t => t.id !== track.id)
     order = [track, ...added]
@@ -96,7 +103,7 @@ async function begin(at = 0) {
   const wanted = current()
   if (!wanted) return
   cold = false
-  set({ status: 'loading', ad: false })
+  set({ status: 'loading', ad: false, slow: false })
   tick(at, wanted.duration ?? 0)
   others.acted()
   try {
@@ -111,6 +118,12 @@ async function begin(at = 0) {
         set(s => ({ queue: s.queue.map((t, i) => (i === s.index ? online : t)) }))
         await ytm('load', { videoId: online.videoId, at, quality: quality() })
       }
+    } else if (track.free) {
+      const url = freeUrl(track.free)
+      if (!url) return skipOver(`“${track.title}” is no longer there`)
+      void ytm('pause').catch(() => {})
+      await call('device.load', { id: track.free, url, at: isLive(track) ? 0 : at })
+      setTimeout(() => { if (mine === attempt && get().status === 'loading') set({ slow: true }) }, 6000)
     } else if (track.videoId) {
       void call('device.pause').catch(() => {})
       await ytm('load', { videoId: track.videoId, at, quality: quality() })
@@ -119,9 +132,9 @@ async function begin(at = 0) {
     useLibrary.getState().played(track)
     announce()
     const following = get().queue[get().index + 1]
-    if (following && !following.videoId && !following.localId && !following.missing) {
-      const ready = await resolve(following).catch(() => following)
-      set(s => ({ queue: s.queue.map(t => (t === following ? ready : t)) }))
+    if (following && !ready(following) && !following.missing) {
+      const found = await resolve(following).catch(() => following)
+      set(s => ({ queue: s.queue.map(t => (t === following ? found : t)) }))
     }
   } catch (e) {
     if (mine === attempt) skipOver((e as Error).message, false)
@@ -131,7 +144,7 @@ async function begin(at = 0) {
 function skipOver(why: string, advance = true) {
   useUI.getState().say(why)
   if (advance && others.leads() && ++skips < 4 && get().index < get().queue.length - 1) { set(s => ({ index: s.index + 1 })); void begin() }
-  else set({ status: 'paused' })
+  else { if (ownPlayer(current())) cold = true; set({ status: 'paused' }) }      // Pressing play then loads it again.
 }
 
 export function toggle() {
@@ -142,7 +155,7 @@ export function toggle() {
   const playing = s.status === 'playing' || s.status === 'loading'
   set({ status: playing ? 'paused' : 'playing' })
   const verb = playing ? 'pause' : 'play'
-  void (track.localId ? call('device.' + verb) : ytm(verb)).catch(e => useUI.getState().say(e.message))
+  void (ownPlayer(track) ? call('device.' + verb) : ytm(verb)).catch(e => useUI.getState().say(e.message))
   others.acted()
   announce()
 }
@@ -154,10 +167,10 @@ export async function next(auto = false) {
   if (s.index < s.queue.length - 1) { set({ index: s.index + 1 }); return void begin() }
   if (s.repeat === 'all') { set({ index: 0 }); return void begin() }
   const last = current(s)
-  if (s.autoplay && last?.videoId) {
+  if (s.autoplay && last && (last.videoId || last.free)) {
     try {
       const have = new Set(s.queue.map(t => t.id))
-      const more = (await ytm<Track[]>('radio', { videoId: last.videoId })).filter(t => !have.has(t.id))
+      const more = (await alike(last)).filter(t => !have.has(t.id))
       if (more.length) { order = [...order, ...more]; set({ queue: [...s.queue, ...more], index: s.index + 1 }); return void begin() }
     } catch { /* Fall through and stop. */ }
   }
@@ -167,7 +180,7 @@ export async function next(auto = false) {
 
 /** The button first goes back to the start of a song. A swipe always goes to the one before. */
 export function previous(swiped = false) {
-  if ((clock.at > 4 && !swiped) || get().index <= 0) return seek(0)
+  if ((clock.at > 4 && !swiped && !isLive(current())) || get().index <= 0) return seek(0)
   set(s => ({ index: s.index - 1 }))
   void begin()
 }
@@ -175,11 +188,12 @@ export function previous(swiped = false) {
 export function jump(index: number) { skips = 0; set({ index }); void begin() }
 
 export function seek(at: number) {
-  tick(at, clock.of)
   const track = current()
+  if (isLive(track)) return
+  tick(at, clock.of)
   others.acted()
   if (!track || cold) return
-  void (track.localId ? call('device.seek', { at }) : ytm('seek', { at })).catch(() => {})
+  void (ownPlayer(track) ? call('device.seek', { at }) : ytm('seek', { at })).catch(() => {})
   announce()
 }
 
@@ -243,9 +257,9 @@ export function adopt(theirs: Track[], index: number, at: number, play: boolean)
     set({ queue, index })
     if (on !== play) {
       set({ status: play ? 'playing' : 'paused' })
-      void (now.localId ? call('device.' + (play ? 'play' : 'pause')) : ytm(play ? 'play' : 'pause')).catch(() => {})
+      void (ownPlayer(now) ? call('device.' + (play ? 'play' : 'pause')) : ytm(play ? 'play' : 'pause')).catch(() => {})
     }
-    if (!play || Math.abs(clock.at - at) > 0.6) { tick(at, clock.of); void (now.localId ? call('device.seek', { at }) : ytm('seek', { at })).catch(() => {}) }
+    if (!isLive(now) && (!play || Math.abs(clock.at - at) > 0.6)) { tick(at, clock.of); void (ownPlayer(now) ? call('device.seek', { at }) : ytm('seek', { at })).catch(() => {}) }
     return announce()
   }
   set({ queue, index })
@@ -279,15 +293,32 @@ document.addEventListener('visibilitychange', () => {
   stopped = false
   if (told) return
   told = true
-  if (!useUI.getState().account.premium) useUI.getState().say('YouTube Music stops in the background without Premium. Songs saved on this phone keep playing.')
+  if (!useUI.getState().account.premium) useUI.getState().say('YouTube Music stops in the background without Premium. Free music and songs on this phone keep playing.')
 })
+
+/** Says where the music comes from when that changes, and what to expect of it. */
+let from = ''
+function sayWhere() {
+  const t = current(), { account, say } = useUI.getState()
+  if (!t || (t.videoId && !t.localId && !account.ready)) return
+  const kind = t.localId ? 'device' : t.free ? t.free.split(':')[0] : 'youtube'
+  if (kind === from) return
+  from = kind
+  if (kind === 'youtube' && !account.premium) say(platform === 'android' ? 'Ads may show, and it stops when you leave Raag or turn the screen off. Premium has neither.' : 'Ads may show, unless your account has Premium.', { title: 'Playing from YouTube Music', free: true })
+  else if (kind === 'radio') say('It is live, and keeps playing in the background. The station may have its own ads.', { title: `Playing from ${sourceOf(t).name}` })
+  else if (t.free && kind !== 'device') say('Free, with no ads. It keeps playing in the background.', { title: `Playing from ${sourceOf(t).name}` })
+}
+// The first song can start before it is known whose account this is.
+useUI.subscribe((s, b) => { if (s.account.ready && !b.account.ready && get().status === 'playing') sayWhere() })
 
 function heard(state: string, ad: boolean) {
   const before = get().status
+  // A station that ends has lost its connection.
+  if (state === 'ended' && isLive(current())) return void (++skips < 4 ? begin() : skipOver(`“${current()!.title}” stopped. Press play to try again.`, false))
   if (state === 'ended') { if (!ad) { if (others.leads()) void next(true); else others.ended() } return }
-  if (state === 'paused' && document.hidden && (before === 'playing' || before === 'loading') && !current()?.localId) stopped = true
+  if (state === 'paused' && document.hidden && (before === 'playing' || before === 'loading') && !ownPlayer(current())) stopped = true
   const status = state === 'playing' ? 'playing' : state === 'paused' ? 'paused' : state === 'loading' ? 'loading' : before
-  if (status === 'playing') skips = 0
+  if (status === 'playing') { skips = 0; sayWhere() }
   if (status === 'paused' && (before === 'playing' || (before === 'loading' && document.hidden)) && !ad) others.stopped()
   if (status !== before || ad !== get().ad) { set({ status, ad }); announce() }
 }
@@ -305,8 +336,9 @@ on('ytm.state', e => {
 })
 on('ytm.time', e => { const t = current(); if (t?.videoId === e.videoId && !t?.localId) tick(e.at, e.of) })
 on('ytm.error', e => { if (!cold && current()?.videoId === e.videoId) skipOver(`“${current()!.title}” cannot be played on YouTube Music`) })
-on('device.state', e => { const t = current(); if (t?.localId && e.id === t.localId && !cold) heard(e.state, false) })
-on('device.time', e => { if (current()?.localId === e.id) tick(e.at, e.of) })
+on('device.state', e => { if (e.id && e.id === ownPlayer(current()) && !cold) heard(e.state, false) })
+on('device.time', e => { const t = current(); if (e.id && e.id === ownPlayer(t)) tick(e.at, e.of || (isLive(t) ? 0 : t?.duration ?? 0)) })      // A stream may not know its own length.
+on('device.error', e => { const t = current(); if (t?.free && e.id === t.free && !cold) skipOver(`“${t.title}” does not play right now`, !isLive(t)) })
 on('command', ({ name, at }) => {
   const s = get().status, playing = s === 'playing' || s === 'loading'
   if (name === 'toggle' || (name === 'play' && !playing) || (name === 'pause' && playing)) toggle()

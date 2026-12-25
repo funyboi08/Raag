@@ -1,7 +1,7 @@
-export type Service = 'ytmusic' | 'spotify' | 'apple' | 'amazon' | 'file'
+export type Service = 'ytmusic' | 'spotify' | 'apple' | 'amazon' | 'file' | 'free'
 
 export interface Track {
-  /** `yt:<videoId>`, `local:<id>` or `imp:<hash>` for an imported song that has no match yet. */
+  /** `yt:<videoId>`, `local:<id>`, the short name of free music, or `imp:<hash>` for an imported song that has no match yet. */
   id: string
   title: string
   artist: string
@@ -11,6 +11,8 @@ export interface Track {
   art?: string
   videoId?: string
   localId?: string
+  /** Free music, by its short name in lib/free.ts. */
+  free?: string
   /** The service this song was imported from. */
   from?: Service
   /** Set when matching ran and found nothing good enough. */
@@ -20,6 +22,9 @@ export interface Track {
   artistId?: string
   albumId?: string
 }
+
+/** True when it is known what to play for this song. */
+export const ready = (t: Track) => !!(t.videoId || t.localId || t.free)
 
 export type CardKind = 'playlist' | 'album' | 'artist' | 'song' | 'podcast'
 
