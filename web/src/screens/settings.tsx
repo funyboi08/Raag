@@ -1,0 +1,153 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { Choice, Empty, forgetRemote, IconButton } from '../components/bits'
+import { Icon } from '../components/Icon'
+import { TrackList } from '../components/lists'
+import { SERVICES } from '../components/sheets'
+import { call, platform, ytm } from '../lib/bridge'
+import { lastHome } from '../lib/lastHome'
+import { plural } from '../lib/text'
+import { useLibrary } from '../store/library'
+import { current, usePlayer } from '../store/player'
+import { useLink, useOutputs } from '../store/link'
+import { change, onMobileData, useAbout, useSettings, type Quality, type Settings } from '../store/settings'
+import { useUI } from '../store/ui'
+import { AddFolder, Back, signIn } from './parts'
+
+const say = (e: Error) => useUI.getState().say(e.message)
+const phone = platform === 'android'
+
+function Switch({ title, children, on, set }: { title: string; children: ReactNode; on: boolean; set(on: boolean): void }) {
+  return <label className="switch"><span><b>{title}</b><small>{children}</small></span><input type="checkbox" role="switch" checked={on} onChange={e => set(e.target.checked)} /></label>
+}
+
+function Go({ title, children, onClick, icon = 'right' }: { title: string; children?: ReactNode; onClick(): void; icon?: string }) {
+  return <button type="button" className="switch" onClick={onClick}><span><b>{title}</b>{children && <small>{children}</small>}</span><Icon name={icon} size={20} /></button>
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return <section className="settings glass"><h2>{title}</h2>{children}</section>
+}
+
+const THEMES = [['system', 'Device'], ['light', 'Light'], ['dark', 'Dark']] as const
+const GLASS = [['auto', 'Automatic'], ['full', 'Full blur'], ['simple', 'No blur']] as const
+const QUALITY = [['auto', 'Automatic'], ['low', 'Low'], ['high', 'High']] as const
+const MEANS: Record<Quality, string> = {
+  auto: 'Adjusts to your connection.',
+  low: 'Uses about half the data.',
+  high: 'The best your account allows: 256 kb/s with YouTube Premium. Without Premium it is the same as Automatic.',
+}
+
+/** What YouTube Music is really sending, so the choice above can be checked. */
+function Streaming() {
+  const [on, id] = usePlayer(useShallow(s => [s.status === 'playing', current(s)?.videoId]))
+  const [now, setNow] = useState<{ codec: string; kbps: number } | null>(null)
+  useEffect(() => {
+    setNow(null)
+    if (!on || !id) return
+    let t = 0
+    // The player has nothing to report while it loads or shows an ad.
+    const look = () => { t = window.setTimeout(() => void ytm('streaming').then(r => { if (r) setNow(r); else look() }, look), 1200) }
+    look()
+    return () => clearTimeout(t)
+  }, [on, id])
+  return now && <p className="note">Playing now: {now.codec}, about {now.kbps} kb/s.</p>
+}
+
+function PlayingOn() {
+  const names = useOutputs(useShallow(s => s.list.filter(o => o.on).map(o => o.name)))
+  return <>{names.length ? `Playing on ${names.join(' and ')}` : 'Choose where the music plays'}</>
+}
+
+function Others() {
+  const looking = useSettings(s => s.link), names = useLink(useShallow(s => s.list.filter(d => d.on).map(d => d.name)))
+  return <>{names.length ? `Connected to ${names.join(' and ')}` : looking ? 'No other device is connected' : phone ? 'Play together with your Mac, or pick up where it stopped' : 'Play together with your phone, or pick up where it stopped'}</>
+}
+
+export function SettingsPage() {
+  const s = useSettings(), a = useUI(u => u.account), about = useAbout(), [autoplay, sleep] = usePlayer(useShallow(p => [p.autoplay, p.sleep]))
+  const signOut = async () => { try { await call('ytm.signOut'); lastHome.drop(); forgetRemote(); useUI.getState().say('Signed out of YouTube Music on this device') } catch (e) { say(e as Error) } }
+  const quality = (key: 'wifi' | 'mobile') => (v: Quality) => { change({ [key]: v } as Partial<Settings>); if ((key === 'mobile') === onMobileData() && current()?.videoId) useUI.getState().say('Starts with the next song') }
+  const ui = useUI.getState()
+  return (
+    <div className="screen narrow">
+      <Back title="Settings" />
+      <section className="account main glass">
+        {a.photo ? <img className="face" src={a.photo} alt="" /> : <span className="service-dot" style={{ background: SERVICES[0].color }} />}
+        <div><h3>{a.signedIn && a.name ? a.name : 'YouTube Music'}</h3><p>{a.signedIn ? 'Signed in to YouTube Music. Search, your library and playback use this account.' : 'Plays everything in Raag. Sign in to use your library and your Premium subscription.'}</p></div>
+        {a.signedIn ? <button className="btn" onClick={signOut}>Sign out</button> : <button className="btn primary" onClick={signIn}>Sign in</button>}
+      </section>
+
+      <Group title="Appearance">
+        <div className="setting"><b>Theme</b><Choice label="Theme" value={s.theme} options={THEMES} onChange={theme => change({ theme })} /></div>
+        <div className="setting"><b>Glass</b><Choice label="Glass" value={s.glass} options={GLASS} onChange={glass => change({ glass })} />
+          <small>{{ auto: 'Blurs what is behind the glass, unless this device cannot keep up.', full: 'Always blurs what is behind the glass.', simple: 'Uses the least power.' }[s.glass]}</small></div>
+      </Group>
+
+      <Group title="Audio quality">
+        <div className="setting"><b>{phone ? 'On Wi-Fi' : 'Streaming'}</b><Choice label={phone ? 'Quality on Wi-Fi' : 'Streaming quality'} value={s.wifi} options={QUALITY} onChange={quality('wifi')} /><small>{MEANS[s.wifi]}</small></div>
+        {phone && <div className="setting"><b>On mobile data</b><Choice label="Quality on mobile data" value={s.saver ? 'low' : s.mobile} options={QUALITY} onChange={v => { change({ saver: false }); quality('mobile')(v) }} /><small>{s.saver ? 'Low, because data saver is on.' : MEANS[s.mobile]}</small></div>}
+        <Streaming />
+        {about.equaliser && <Go title="Equaliser" onClick={() => call('equaliser').catch(say)}>Opens your phone’s own sound settings</Go>}
+      </Group>
+
+      <Group title="Playback">
+        <Switch title="Keep playing" on={autoplay} set={v => usePlayer.setState({ autoplay: v })}>When a queue ends, continue with similar songs</Switch>
+        <Switch title="Play saved copies" on={s.savedCopies} set={savedCopies => change({ savedCopies })}>When a song is also saved on this {phone ? 'phone' : 'Mac'}, play that copy. It uses no data{phone && ' and keeps playing in the background'}.</Switch>
+        {phone && <p className="note">{a.premium
+          ? 'Your account has YouTube Premium, so its songs keep playing when you leave Raag or turn the screen off.'
+          : 'YouTube Music stops a song when you leave Raag, unless your account has YouTube Premium. Songs saved on this phone always keep playing.'}</p>}
+        <Go title="Sleep timer" onClick={() => ui.set({ sheet: { name: 'sleep' } })}>{sleep === 'song' ? 'Stops when this song ends' : sleep ? `Stops at ${new Date(sleep).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Off'}</Go>
+        <Go title="YouTube Music player" onClick={() => call('ytm.show', { signIn: false }).catch(say)}>Shows the page that plays your music, with videos</Go>
+      </Group>
+
+      <Group title="Devices">
+        <Go title="Speakers and headphones" onClick={() => ui.set({ sheet: { name: 'devices' } })}><PlayingOn /></Go>
+        <Go title="Your other devices" onClick={() => ui.set({ sheet: { name: 'devices' } })}><Others /></Go>
+      </Group>
+
+      <Group title={phone ? 'Data and downloads' : 'Downloads'}>
+        {phone && <Switch title="Data saver" on={s.saver} set={saver => change({ saver })}>On mobile data, use low quality audio and smaller covers</Switch>}
+        {phone && <Switch title="Download on Wi-Fi only" on={s.wifiDownloads} set={wifiDownloads => change({ wifiDownloads })}>Downloads wait until you are on Wi-Fi</Switch>}
+        <Go title="Downloads" onClick={() => ui.go({ name: 'downloads' })}>Music saved on this device</Go>
+      </Group>
+
+      <Storage />
+
+      <Group title="More">
+        <Go title="Other services" onClick={() => ui.go({ name: 'accounts' })}>Spotify, Apple Music and Amazon Music</Go>
+        <Go title="Import a playlist" onClick={() => ui.set({ sheet: { name: 'import' } })}>From a link, a file or another service</Go>
+      </Group>
+      <p className="credits">Raag {about.version}. Raag never sees your passwords: you type them on each service’s own page. Interface inspired by “Spotify Liquid glass UI” by mehdi on Figma Community, CC BY 4.0. Raag is not affiliated with any of these services.</p>
+    </div>
+  )
+}
+
+const size = (bytes: number) => (bytes < 1e6 ? 'Less than 1 MB' : bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`)
+
+function Storage() {
+  const [bytes, setBytes] = useState<number>(), [busy, setBusy] = useState(false)
+  const look = () => call<number>('cache.size').then(setBytes, () => {})
+  useEffect(() => { void look() }, [])
+  const clear = async () => { setBusy(true); try { await call('cache.clear'); await look(); useUI.getState().say('Cache cleared. Your library is untouched') } catch (e) { say(e as Error) } finally { setBusy(false) } }
+  return (
+    <Group title="Storage">
+      <div className="switch"><span><b>Cache</b><small>{bytes === undefined ? 'Covers and pages kept so they open faster' : `${size(bytes)} of covers and pages, kept so they open faster`}</small></span><button className="btn small" disabled={busy} onClick={clear}>{busy ? 'Clearing' : 'Clear'}</button></div>
+    </Group>
+  )
+}
+
+export function Downloads() {
+  const device = useLibrary(s => s.device), tracks = device.filter(t => t.saved), ytmApp = useAbout(s => s.ytmApp)
+  const add = () => useUI.getState().set({ sheet: { name: 'download' } })
+  return (
+    <div className="screen">
+      <div className="topbar"><IconButton glass label="Back" icon="back" size={22} onClick={() => useUI.getState().back()} /><h1>Downloads</h1><IconButton label="Download from a link" icon="link" onClick={add} /></div>
+      {tracks.length > 0
+        ? <><p className="note">{plural(tracks.length, 'song')}. These play without a connection.</p><TrackList tracks={tracks} from={{ kind: 'playlist', id: 'raag:downloads', title: 'Downloads', subtitle: plural(tracks.length, 'song'), art: tracks.find(t => t.art)?.art }} /></>
+        : <Empty icon="download" title="Nothing downloaded yet" action={<button className="btn primary" onClick={add}>Download from a link</button>}>Save an audio file from a link and it plays here without a connection, next to the songs already on this device.</Empty>}
+      <div className="invite glass"><div><h3>Songs from YouTube Music</h3><p>{ytmApp ? 'Only YouTube’s own app can download these, with Premium. Open a song’s menu in Raag and choose Download in the YouTube Music app.' : 'Only YouTube’s own app can download these, with Premium. Raag streams them.'}</p></div></div>
+      {!device.length && <div className="invite glass"><div><h3>Music already on this device</h3><p>It plays offline too.</p></div><AddFolder /></div>}
+    </div>
+  )
+}

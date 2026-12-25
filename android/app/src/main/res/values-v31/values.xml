@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Raag" parent="RaagBase">
+        <item name="android:windowBackground">@color/back</item>
+        <item name="android:colorBackground">@color/back</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+        <item name="android:windowSplashScreenBackground">@color/back</item>
+    </style>
+    <style name="SplashDark" parent="Raag"><item name="android:windowSplashScreenBackground">@color/dark_back</item></style>
+    <style name="SplashLight" parent="Raag"><item name="android:windowSplashScreenBackground">@color/light_back</item></style>
+</resources>

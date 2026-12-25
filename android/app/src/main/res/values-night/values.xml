@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="back">@color/dark_back</color>
+    <color name="accent">@color/dark_accent</color>
+    <style name="RaagBase" parent="@android:style/Theme.Material.NoActionBar" />
+</resources>

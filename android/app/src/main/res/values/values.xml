@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The same two palettes as web/src/styles/app.css -->
+    <color name="dark_back">#0D111B</color>
+    <color name="dark_text">#F5F0E8</color>
+    <color name="dark_accent">#E6B875</color>
+    <color name="light_back">#F3F1EC</color>
+    <color name="light_text">#20212A</color>
+    <color name="light_accent">#95602F</color>
+    <color name="white">#FFFFFF</color>
+    <color name="back">@color/light_back</color>
+    <color name="accent">@color/light_accent</color>
+    <style name="RaagBase" parent="@android:style/Theme.Material.Light.NoActionBar" />
+    <style name="Raag" parent="RaagBase">
+        <item name="android:windowBackground">@color/back</item>
+        <item name="android:colorBackground">@color/back</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+</resources>

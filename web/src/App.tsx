@@ -1,0 +1,88 @@
+import { memo, useDeferredValue, useEffect, useLayoutEffect } from 'react'
+import { MiniPlayer, NowPlaying, SideBar, TabBar } from './components/chrome'
+import { forgetRemote } from './components/bits'
+import { Sheets } from './components/sheets'
+import { call, on, platform, ytm } from './lib/bridge'
+import { lastHome } from './lib/lastHome'
+import { keepPace, setPace } from './lib/pace'
+import { currentPrahar } from './lib/prahar'
+import { Screen } from './screens'
+import { useLibrary } from './store/library'
+import { restoreLink } from './store/link'
+import { next, previous, restorePlayer, toggle } from './store/player'
+import { applyTheme, useAbout, useSettings, type About } from './store/settings'
+import { useUI, type Route } from './store/ui'
+
+async function refreshAccount() {
+  try {
+    const s = await ytm<{ signedIn: boolean; name: string; photo: string; premium: boolean; id: string }>('status')
+    const a = useUI.getState().account
+    if (a.ready && s.signedIn !== a.signedIn) { lastHome.drop(); forgetRemote() }
+    useUI.setState({ account: { ready: true, failed: false, ...s } })
+  } catch { useUI.setState(u => ({ account: { ...u.account, failed: true } })) }
+}
+
+const HOME = { name: 'home' } as const
+const Page = memo(function Page({ route }: { route: Route }) { return <Screen route={route} /> })
+
+/** The page on screen. It is built at a lower priority, so the tab you pressed answers at once. */
+function Pages() {
+  const stack = useDeferredValue(useUI(s => s.stack)), { route, top } = stack[stack.length - 1]
+  const key = route.name === 'home' ? 'home' : stack.length + route.name + ('id' in route ? route.id : '')
+  useLayoutEffect(() => { document.getElementById('scroller')!.scrollTop = top }, [key])
+  return (
+    <main id="scroller">
+      {/* Home stays built, so coming back to it is instant and it is where you left it. */}
+      <div className="page" hidden={route.name !== 'home'}><Page route={HOME} /></div>
+      {route.name !== 'home' && <div key={key} className="page"><Page route={route} /></div>}
+    </main>
+  )
+}
+
+function Toast() {
+  const toast = useUI(s => s.toast)
+  return <div className="toasts" role="status" aria-live="polite">{toast && <div key={toast.key} className="toast glass blur">{toast.text}</div>}</div>
+}
+
+export function App() {
+  const glass = useSettings(s => s.glass)
+  useEffect(() => {
+    const ready = useLibrary.getState().restore().then(restorePlayer)
+    void ready.catch(() => {}).then(restoreLink)
+    // Android keeps its splash screen up until the page has its songs, or for a second if they are slow.
+    if (platform === 'android') void Promise.race([ready.catch(() => {}), new Promise(r => setTimeout(r, 1000))]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => void call('drawn'))))
+    void refreshAccount()
+    applyTheme()
+    call<About>('about').then(a => { if (a) useAbout.setState(a) }, () => {})
+    const off = [on('ytm.ready', refreshAccount), on('window.full', (v: boolean) => document.documentElement.toggleAttribute('data-full', v)), on('open.settings', () => useUI.getState().go({ name: 'settings' }))]
+    const keys = (e: KeyboardEvent) => {
+      if ((e.target as Element).closest('input, textarea')) return
+      if (e.key === 'Escape') useUI.getState().back()
+      else if (e.key === ' ' && !(e.target as Element).closest('button, [role=slider]')) { e.preventDefault(); toggle() }
+      else if (e.key === 'ArrowRight' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void next() }
+      else if (e.key === 'ArrowLeft' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); previous() }
+    }
+    addEventListener('keydown', keys)
+    const light = () => document.documentElement.style.setProperty('--warm', currentPrahar().warm + '%')
+    light()
+    const hour = setInterval(light, 600_000)
+    return () => { off.forEach(fn => fn()); removeEventListener('keydown', keys); clearInterval(hour) }
+  }, [])
+  useEffect(() => {
+    if (glass !== 'auto') return setPace(glass === 'simple')
+    setPace(false)
+    if (platform === 'android') return keepPace(document.getElementById('scroller')!)
+  }, [glass])
+  return (
+    <div className="app">
+      <div className="ambient" aria-hidden />
+      <SideBar />
+      <Pages />
+      <div className="top-fade" aria-hidden />
+      <div className="dock"><div className="dock-fade" aria-hidden /><MiniPlayer /><TabBar /></div>
+      <NowPlaying />
+      <Sheets />
+      <Toast />
+    </div>
+  )
+}

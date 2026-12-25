@@ -1,0 +1,84 @@
+export type Service = 'ytmusic' | 'spotify' | 'apple' | 'amazon' | 'file'
+
+export interface Track {
+  /** `yt:<videoId>`, `local:<id>` or `imp:<hash>` for an imported song that has no match yet. */
+  id: string
+  title: string
+  artist: string
+  album?: string
+  /** Seconds. */
+  duration?: number
+  art?: string
+  videoId?: string
+  localId?: string
+  /** The service this song was imported from. */
+  from?: Service
+  /** Set when matching ran and found nothing good enough. */
+  missing?: boolean
+  /** A file that Raag saved to this device. */
+  saved?: boolean
+  artistId?: string
+  albumId?: string
+}
+
+export type CardKind = 'playlist' | 'album' | 'artist' | 'song' | 'podcast'
+
+export interface Card {
+  kind: CardKind
+  /** YouTube Music browse id, or a Raag playlist id prefixed with `raag:`. */
+  id: string
+  title: string
+  subtitle: string
+  art?: string
+  params?: string
+  track?: Track
+}
+
+export interface Shelf {
+  title: string
+  strap?: string
+  layout: 'cards' | 'songs'
+  items: Card[]
+}
+
+export interface Mood {
+  title: string
+  color: string
+  id: string
+  params?: string
+}
+
+export interface Collection {
+  id: string
+  kind: CardKind
+  title: string
+  subtitle: string
+  detail?: string
+  description?: string
+  art?: string
+  tracks: Track[]
+  shelves: Shelf[]
+  next?: string
+}
+
+export interface Playlist {
+  id: string
+  name: string
+  from: Service | 'raag'
+  art?: string
+  tracks: Track[]
+  createdAt: number
+  sourceUrl?: string
+}
+
+export interface ImportedList {
+  name: string
+  from: Service
+  art?: string
+  sourceUrl?: string
+  tracks: Track[]
+  /** True when the service only shows part of the list on its public page. */
+  partial?: boolean
+}
+
+export interface Suggestions { words: string[]; items: Card[] }

@@ -1,0 +1,33 @@
+{
+  "name": "raag",
+  "version": "1.5.1",
+  "private": true,
+  "description": "Raag: one glass player for YouTube Music, imported playlists and the songs on your device.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite web",
+    "typecheck": "tsc -p web/tsconfig.json --noEmit",
+    "test": "vitest run --root web",
+    "build:web": "vite build web && node scripts/build-inject.mjs",
+    "icons": "node scripts/build-icons.mjs",
+    "mac": "npm run build:web && bash scripts/build-mac.sh",
+    "android": "npm run build:web && bash scripts/build-android.sh"
+  },
+  "dependencies": {
+    "@fontsource-variable/anek-devanagari": "^5.3.1",
+    "@fontsource-variable/anek-latin": "^5.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "esbuild": "^0.28.2",
+    "sharp": "^0.35.6",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

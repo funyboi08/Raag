@@ -1,0 +1,129 @@
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { clockText } from '../lib/text'
+import type { Card, Shelf, Track } from '../lib/types'
+import { playAll, playSong, usePlayer } from '../store/player'
+import { useUI } from '../store/ui'
+import { Art, Bars, cx, IconButton, placeIcon } from './bits'
+
+interface RowProps { track: Track; onPlay(): void; onMenu(): void; number?: number; plain?: boolean }
+
+export const Row = memo(function Row({ track, onPlay, onMenu, number, plain }: RowProps) {
+  const [here, moving] = usePlayer(useShallow(s => { const on = s.queue[s.index]?.id === track.id; return [on, on && s.status === 'playing'] }))
+  return (
+    <div className={cx('row', here && 'here', track.missing && 'missing')}>
+      <button type="button" className="row-main" onClick={onPlay} onContextMenu={e => { e.preventDefault(); onMenu() }}>
+        {!plain && <Art url={track.art} seed={track.title} px={48} />}
+        {plain && number !== undefined && <span className="row-number">{here ? <Bars still={!moving} /> : number}</span>}
+        <span className="row-text">
+          <span className="row-title">{track.title}</span>
+          <span className="row-sub">{track.missing ? 'No match found' : track.artist || 'Unknown artist'}</span>
+        </span>
+        {track.album && <span className="row-album">{track.album}</span>}
+        {here && !plain && <Bars still={!moving} />}
+        {!!track.duration && <span className="row-time">{clockText(track.duration)}</span>}
+      </button>
+      <IconButton label={`More for ${track.title}`} icon="dots" size={20} onClick={onMenu} />
+    </div>
+  )
+})
+
+const ROW = 64
+
+/** Draws only the rows near the viewport, so a 5,000-song list scrolls like a short one. */
+export function TrackList({ tracks, from, playlistId, plain, onEnd }: { tracks: Track[]; from?: Card; playlistId?: string; plain?: boolean; onEnd?(): void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const [range, setRange] = useState<[number, number]>([0, 24])
+  const end = useRef(onEnd)
+  end.current = onEnd
+  useLayoutEffect(() => {
+    const view = document.getElementById('scroller')
+    if (!view) return
+    let frame = 0
+    const measure = () => {
+      frame = 0
+      if (!box.current) return
+      const top = view.getBoundingClientRect().top - box.current.getBoundingClientRect().top
+      const a = Math.max(0, Math.floor(top / ROW) - 8), b = Math.min(tracks.length, Math.ceil((top + view.clientHeight) / ROW) + 8)
+      setRange(r => (r[0] === a && r[1] === b ? r : [a, Math.max(a, b)]))
+      if (b >= tracks.length) end.current?.()
+    }
+    const ask = () => { frame ||= requestAnimationFrame(measure) }
+    measure()
+    view.addEventListener('scroll', ask, { passive: true })
+    addEventListener('resize', ask)
+    return () => { view.removeEventListener('scroll', ask); removeEventListener('resize', ask); cancelAnimationFrame(frame) }
+  }, [tracks.length])
+  return (
+    <div ref={box} className={cx('tracks', plain && 'plain')} style={{ height: tracks.length * ROW }}>
+      <div style={{ transform: `translateY(${range[0] * ROW}px)` }}>
+        {tracks.slice(range[0], range[1]).map((t, i) => {
+          const index = range[0] + i
+          return <Row key={index + t.id} track={t} number={index + 1} plain={plain} onPlay={() => playAll(tracks, index, from)} onMenu={() => useUI.getState().set({ sheet: { name: 'track', track: t, playlistId, index } })} />
+        })}
+      </div>
+    </div>
+  )
+}
+
+export const Tile = memo(function Tile({ card }: { card: Card }) {
+  return (
+    <button type="button" className={cx('tile', card.kind === 'artist' && 'round')} onClick={() => (card.track ? playSong(card.track) : useUI.getState().openCard(card))}>
+      <Art url={card.art} seed={card.title} px={176} />
+      <span className="tile-title">{card.title}</span>
+      <span className="tile-sub">{card.subtitle}</span>
+    </button>
+  )
+})
+
+/** Sideways list. A mouse gets drag-free arrows on hover; touch and trackpads just scroll. */
+export function Rail({ children, className, full }: { children: ReactNode; className?: string; full?: number }) {
+  const el = useRef<HTMLDivElement>(null)
+  const [edge, setEdge] = useState<[boolean, boolean]>([true, true])
+  useEffect(() => {
+    const n = el.current!
+    const look = () => setEdge(e => { const a = n.scrollLeft < 8, b = n.scrollLeft + n.clientWidth > n.scrollWidth - 8; return e[0] === a && e[1] === b ? e : [a, b] })
+    look()
+    n.addEventListener('scroll', look, { passive: true })
+    addEventListener('resize', look)
+    return () => { n.removeEventListener('scroll', look); removeEventListener('resize', look) }
+  }, [children])
+  /** Moves by as many whole covers as are showing. */
+  const move = (d: number) => {
+    const n = el.current!, gap = parseFloat(getComputedStyle(n).columnGap) || 0, step = ((n.children[0] as HTMLElement)?.offsetWidth ?? 160) + gap
+    n.scrollBy({ left: d * step * Math.max(1, Math.floor((n.clientWidth + gap) / step)), behavior: 'smooth' })
+  }
+  return (
+    <div className="rail-wrap">
+      <div ref={el} className={cx('rail', className)} style={full ? { '--full': full } as CSSProperties : undefined}>{children}</div>
+      {!edge[0] && <IconButton glass className="rail-arrow left" label="Scroll left" icon="back" size={18} onClick={() => move(-1)} />}
+      {!edge[1] && <IconButton glass className="rail-arrow right" label="Scroll right" icon="back" size={18} onClick={() => move(1)} />}
+    </div>
+  )
+}
+
+export const ShelfView = memo(function ShelfView({ shelf }: { shelf: Shelf }) {
+  const tracks = shelf.items.map(i => i.track).filter((t): t is Track => !!t)
+  return (
+    <section className="shelf">
+      {shelf.title && <h2>{shelf.title}</h2>}
+      {shelf.layout === 'cards'
+        ? <Rail>{shelf.items.map((c, i) => <Tile key={i + c.id} card={c} />)}</Rail>
+        : <Rail className="songs" full={Math.ceil(shelf.items.length / 4)}>{shelf.items.map((c, i) => c.track
+            ? <Row key={i + c.id} track={c.track} onPlay={() => (tracks.length > 3 ? playAll(tracks, tracks.indexOf(c.track!)) : playSong(c.track!))} onMenu={() => useUI.getState().set({ sheet: { name: 'track', track: c.track! } })} />
+            : <CardRow key={i + c.id} card={c} />)}</Rail>}
+    </section>
+  )
+})
+
+export function CardRow({ card, right }: { card: Card; right?: ReactNode }) {
+  return (
+    <div className="row">
+      <button type="button" title={card.title} className={cx('row-main', card.kind === 'artist' && 'round')} onClick={() => useUI.getState().openCard(card)}>
+        <Art url={card.art} seed={card.title} px={48} icon={placeIcon(card.id)} />
+        <span className="row-text"><span className="row-title">{card.title}</span><span className="row-sub">{card.subtitle}</span></span>
+      </button>
+      {right}
+    </div>
+  )
+}
