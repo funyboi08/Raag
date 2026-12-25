@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- The r of raag. Its arm is the outer of two rings of sound, both drawn around the full stop. -->
+  <defs><linearGradient id="bg" x2="0" y2="1"><stop stop-color="#171d2c"/><stop offset="1" stop-color="#0a0d16"/></linearGradient></defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <g fill="none" stroke="#e6b875" stroke-width="55" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M155 155v194a194 194 0 0 1 194-194"/>
+    <path d="M251 349a98 98 0 0 1 98-98"/>
+  </g>
+  <circle cx="349" cy="349" r="37" fill="#b7a6d5"/>
+</svg>

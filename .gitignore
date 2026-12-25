@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+.gradle/
+.kotlin/
+local.properties
+*.apk
+.DS_Store
+macos/Resources/web/
+android/app/src/main/assets/web/
+.claude/

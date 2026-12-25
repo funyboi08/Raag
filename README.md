@@ -1,0 +1,167 @@
+# Raag
+
+One glass music player for macOS and Android. It plays YouTube Music, brings in playlists from Spotify, Apple Music, Amazon Music and YouTube Music, and plays the songs already on your device.
+
+**[Download the latest version](../../releases/latest)** · [Update notes](CHANGELOG.md)
+
+![Raag on a Mac, with sample songs](docs/mac.jpg)
+
+## Do I need to sign in?
+
+**No.** Open Raag, search for a song and press it. It plays in full, not as a preview. YouTube may play ads. There is no Raag account.
+
+Tested in version 1.5.1 on a fresh Android app with no account of any kind:
+
+| Without any account | Works? |
+| --- | --- |
+| Home, search with suggestions, artist pages, covers | Yes |
+| Play full songs from YouTube Music, jump within a song, next, Up next | Yes |
+| Lyrics | Yes |
+| Like songs and keep playlists in Raag | Yes, stored on the device |
+| Import a public playlist from a Spotify, Apple Music or YouTube Music link, and play it | Yes, 50 songs each from Spotify and Apple Music, 89 from YouTube Music |
+| Play the songs on your phone | Yes, also without internet, after leaving Raag and with the screen off |
+| YouTube Music songs after leaving Raag or with the screen off (Android) | No, they pause. This needs YouTube Premium |
+| Your YouTube Music library, and playing together on Mac and phone | No, sign in to YouTube Music |
+| Spotify's own page inside Raag | You can look around, but playing needs a Spotify account. A free one is enough to start |
+| Apple Music's own page inside Raag | 90-second previews. Full songs need a subscription |
+| Amazon Music's own page inside Raag | Not tested |
+
+On a Mac, searching and playing full songs without an account was tested too.
+
+**What an account adds**
+
+- *Signed in to YouTube Music:* your own playlists and suggestions, and Pick up where I stopped and Play together between your Mac and phone.
+- *With YouTube Premium:* no ads, 256 kb/s sound, and YouTube songs that go on with the screen off on Android.
+
+## Features
+
+- **Search as you type:** suggestions first, then songs, artists, albums and playlists
+- **Import playlists** from a Spotify, Apple Music or YouTube Music link, or from a CSV, M3U or text file
+- **Your own files:** MP3, FLAC and more from your phone or Mac, in the same player
+- **Devices:** see each connected speaker and pair of headphones by name and choose where the music plays. A Mac can play on several at once.
+- **Mac and phone together:** pick up the last song on the other device, or play the same song on both and control it from either one
+- **Controls everywhere:** lock screen, control panel, media keys, earbuds and headsets
+- **Lyrics and Up next**, a swipe apart
+- **Settings:** light and dark, glass blur, audio quality, data saver, sleep timer, equaliser on Android
+- **Home changes with the hour:** it follows the raag of that part of the day
+- **Private:** no server, no tracking, no Raag account
+
+<p align="center"><img src="docs/phone.jpg" width="300" alt="Raag on a phone, with sample songs"></p>
+
+## Install
+
+Get the file for your device from [Releases](../../releases/latest).
+
+**Mac** with Apple silicon, macOS 14 or newer:
+
+1. Download `Raag-…-mac-apple-silicon.zip`, open it and drag Raag into Applications.
+2. Open Raag. The Mac blocks it the first time, because it has no Apple developer signature.
+3. Go to System Settings, Privacy & Security, scroll down and press Open Anyway. This is needed once.
+
+On a Mac with an Intel processor, [build it yourself](#build). That hasn't been tried.
+
+**Android** 10 or newer:
+
+1. Download `Raag-…-android.apk` on the phone and open it.
+2. Allow installing from your browser or files app when Android asks.
+3. Android may warn that it doesn't know the app, because it isn't from the Play Store.
+
+**Updating:** install the new version over the old one. Your library and sign-in stay.
+
+## How to use
+
+**Play something.** Press Search and type a song, an artist or an album. Results appear as you type. Press one to play it.
+
+**Sign in to YouTube Music.** You don't have to. If you want your own library, open Settings (the gear), then press Sign in. The page you type into is Google's own. Raag never sees your password.
+
+**Import a playlist.** Press Add music, then Import a playlist.
+
+| From | Paste a public link | Private playlists |
+| --- | --- | --- |
+| YouTube Music | Yes | Appear in Your library once you sign in |
+| Spotify | Yes, first 100 songs | Open Spotify in Raag, sign in, open the playlist, press Import this playlist |
+| Apple Music | Yes, first 300 songs | Same, with Apple Music |
+| Amazon Music | No | Same, with Amazon Music |
+| A file | CSV, M3U, M3U8 or plain text with one song per line | |
+
+Raag then finds each song, looking at your own files first and YouTube Music second. You can play the list while it works.
+
+**Songs on this device.** On a Mac, choose your music folders. On Android, allow access to music.
+
+**Move by hand.** Swipe the small player up to open it and pull it down to close it. Swipe the cover for the next or previous song. Pull the panel up for Lyrics and Up next, and swipe sideways between the two.
+
+**Devices.** Press the name under the play button (on the Mac also the device icon in the player bar), or open Settings, Devices.
+
+- *Where the music plays.* Every connected speaker, screen and pair of headphones, by name, with a switch for each. A Mac can play on several at once. That covers all of the Mac's sound until you go back to one or quit Raag, and the volume keys do nothing meanwhile, so each one gets a slider. Android decides for itself whether it can play on more than one. Where it can't, a switch moves the music.
+- *Your other devices.* Turn on Find my devices on both, on the same Wi-Fi and signed in to the same YouTube Music account. Press Connect on one and Allow on the other if both show the same number. This is needed once.
+- *Pick up where I stopped* has the last song from the other device ready at the same second. Without it, the last song is listed there with Play here or Move here.
+- *Play together* plays the same song at the same moment on both, and every button works from either one. If one is heard late, for example over Bluetooth, adjust Timing.
+
+**Settings.** The gear on Home and in Library, or Command and comma on the Mac:
+
+- Theme: the device's own, light or dark
+- Glass: full blur, no blur, or chosen for you by how fast this device is
+- Audio quality: automatic, low or high, set apart for Wi-Fi and mobile data on Android. High gives 256 kb/s with YouTube Premium. Without Premium it is the same as automatic.
+- Data saver, sleep timer, similar songs when a queue ends, cache, and the phone's own equaliser
+
+**Downloads.** Library, then Downloads. Paste an https link to an audio file you are allowed to keep, such as an MP3 or FLAC. Raag saves it in `Music/Raag` and plays it offline. YouTube does not let other apps save its songs. For those, a song's menu on Android has "Download in the YouTube Music app", which needs Premium.
+
+**Keys on the Mac.** Space plays and pauses, Command with the left or right arrow changes song, Escape goes back. Media keys work too.
+
+## How each service plays
+
+| Service | Inside Raag's own player | On the service's own page inside Raag |
+| --- | --- | --- |
+| YouTube Music | Yes | Yes |
+| Songs on this device | Yes | |
+| Spotify, Apple Music, Amazon Music | Imported songs play through YouTube Music or your files | Yes, with your subscription |
+
+Spotify, Apple and Amazon let other apps play their streams only with developer keys: Spotify needs a Premium account and a Client ID, Apple a paid developer membership, and Amazon's program is a closed beta.
+
+## Good to know
+
+- Raag plays YouTube Music through YouTube Music's own page. Ads, Premium and play history work as they do on the website. During an ad, press "Ad on YouTube Music. Open it" in the player to see it and use YouTube's Skip button when there is one.
+- On Android, songs keep playing when you leave Raag or turn the screen off, with controls on the lock screen, in the control panel and on earbuds and headsets. For YouTube Music this needs an account with YouTube Premium: without it YouTube stops the song, and Raag leaves that rule alone.
+- YouTube Music's page does not tell its player that a Premium account may play in the background, so Raag sets that itself, only when YouTube says the account is a subscriber. See `extras` in `web/src/engine/index.ts`. A change at YouTube can break it.
+- Spotify, Apple Music and Amazon Music pages opened in Raag on Android also go on playing in the background, with the same controls. Any ads of a free account play as they do on the website.
+- Settings, Playback, Play saved copies makes Raag play the copy on the device when a song you pick is also saved there. It is off unless you turn it on.
+- Search answers as you type: suggestions and best matches first, then songs, artists, albums and playlists.
+- On Android, if scrolling falls behind on a modest phone, Raag stops blurring what is behind the glass bars and keeps everything else. It tries the full effect again after a week.
+- If YouTube, Spotify, Apple or Amazon change their pages, parts of Raag can stop working until the matching file is updated: `web/src/ytm/parse.ts` for YouTube Music, `web/src/lib/importers.ts` for links, `web/src/engine/reader.ts` for the Import button.
+- YouTube Premium for one person allows [one device at a time](https://support.google.com/youtube/answer/7361503?hl=en), a Two-person plan two and a Family plan six. When YouTube stops a song during Play together, Raag says so and leaves it stopped. Press play to join in again.
+- Your devices talk to each other directly, encrypted, and only on the same Wi-Fi. The key is made when you press Allow. Some guest and office networks keep devices apart, and then they can't find each other. The code is in `Link.swift`, `Link.kt` and `web/src/store/link.ts`.
+- Raag has no server and no tracking. Your library stays on the device.
+
+## Build
+
+You need Node 22.12 or newer. The Mac app also needs Apple's Command Line Tools. The Android app needs JDK 17 and the Android SDK.
+
+```bash
+npm install
+```
+
+```bash
+npm run mac
+```
+
+```bash
+npm run android
+```
+
+`npm run dev` opens the interface in a browser with sample data. `npm test` runs the tests, and `npm run icons` redraws the app icon. `RAAG_CHECKS=1 bash scripts/build-mac.sh` builds a separate `build/Raag Check.app` for scripted testing, with its own data.
+
+The APK you build is signed with your own computer's debug key. Android won't install it over the one from Releases, which has a different key, so remove that one first. Removing it also removes its library.
+
+## Where things are
+
+| Folder | What it holds |
+| --- | --- |
+| `web/` | The interface, shared by both apps, and the scripts that talk to YouTube Music |
+| `macos/` | The Mac app, in Swift |
+| `android/` | The Android app, in Kotlin |
+| `brand/` | The app icon as PNG and SVG |
+| `scripts/` | Build scripts |
+
+## Credit
+
+The layout follows [Spotify Liquid glass UI](https://www.figma.com/community/file/1515049646126843083/spotify-liquid-glass-ui) by mehdi, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Colours, type, icon and code are Raag's own. Raag is an unofficial app. It is not made or approved by YouTube, Spotify, Apple or Amazon.
