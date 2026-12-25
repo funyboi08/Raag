@@ -6,6 +6,23 @@ One glass music player for macOS and Android. It plays YouTube Music, brings in 
 
 ![Raag on a Mac, with sample songs](docs/mac.jpg)
 
+## Why Raag
+
+**One player for music that is spread over many places.** You don't need one app for YouTube Music, one for your own files and one for radio.
+
+| You want | In Raag |
+| --- | --- |
+| All your music together | YouTube Music, your own files, free songs and live radio in one app. A playlist or queue can mix them. |
+| Your playlists from other services | Paste a public link from Spotify, Apple Music or YouTube Music. No sign-in needed. |
+| To just press play | Full songs without any account |
+| Music with no ads and no subscription | Free songs and recordings, also with the screen off. Live radio is free too, but a station may have its own ads. |
+| Music that fits the time of day | The raag of the hour, with film songs based on it and classical recordings |
+| The same music on Mac and phone | Go on where you stopped, or play the same song on both, directly over your Wi-Fi |
+| Sound on several speakers | A Mac can play on more than one at once, with a switch for each |
+| To know what the app does | Open code, no tracking and no Raag account |
+
+**Where the big apps are ahead.** They have their own catalogue, let you download its songs, and run on iPhone and Windows. Raag does none of that. Most of its songs come from YouTube Music, so YouTube's ads and Premium rules apply, and a change there can break parts of Raag.
+
 ## Do I need to sign in?
 
 **No.** Open Raag, search for a song and press it. It plays in full, not as a preview. There is no Raag account.
