@@ -162,6 +162,26 @@ The APK you build is signed with your own computer's debug key. Android won't in
 | `brand/` | The app icon as PNG and SVG |
 | `scripts/` | Build scripts |
 
+## Licence and copyright
+
+Copyright 2026 funyboi08. Raag is shared under the [Apache License 2.0](LICENSE).
+
+**You may** use, copy, change and share Raag, also in your own app.
+
+**If you share a copy, or an app made from it, you must:**
+
+1. Give credit by keeping the [NOTICE](NOTICE) file's text with it. It includes this line:
+   > Based on Raag by funyboi08, https://github.com/funyboi08/Raag
+2. Include the [LICENSE](LICENSE) file.
+3. Keep the copyright notices in the code.
+4. Say in the files you changed that you changed them.
+
+**You may not** use the name Raag as your own brand, or suggest that your version is the official one.
+
+Raag comes without any warranty. These are the terms in short; the [LICENSE](LICENSE) file is what counts. They apply to every version in this repository, including 1.2, 1.3 and 1.5.1.
+
 ## Credit
 
 The layout follows [Spotify Liquid glass UI](https://www.figma.com/community/file/1515049646126843083/spotify-liquid-glass-ui) by mehdi, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Colours, type, icon and code are Raag's own. Raag is an unofficial app. It is not made or approved by YouTube, Spotify, Apple or Amazon.
+
+Fonts and libraries made by others keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

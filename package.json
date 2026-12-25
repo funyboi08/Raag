@@ -2,6 +2,7 @@
   "name": "raag",
   "version": "1.5.1",
   "private": true,
+  "license": "Apache-2.0",
   "description": "Raag: one glass player for YouTube Music, imported playlists and the songs on your device.",
   "type": "module",
   "scripts": {
