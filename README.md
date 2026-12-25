@@ -8,7 +8,9 @@ One glass music player for macOS and Android. It plays YouTube Music, brings in 
 
 ## Do I need to sign in?
 
-**No.** Open Raag, search for a song and press it. It plays in full, not as a preview. YouTube may play ads. There is no Raag account.
+**No.** Open Raag, search for a song and press it. It plays in full, not as a preview. There is no Raag account.
+
+Without Premium, YouTube may play ads before a song, and some are long. To skip one, open the player, press **Ad on YouTube Music. Open it**, then press YouTube's own **Skip** button.
 
 Tested in version 1.5.1 on a fresh Android app with no account of any kind:
 
