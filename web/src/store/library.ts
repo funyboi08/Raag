@@ -3,10 +3,10 @@ import { call, on, platform } from '../lib/bridge'
 import { load, save } from '../lib/db'
 import { opensForAll } from '../lib/lastHome'
 import { hash } from '../lib/text'
-import type { Card, ImportedList, Playlist, Track } from '../lib/types'
+import type { Card, Found, ImportedList, Playlist, Track } from '../lib/types'
 import { useUI } from './ui'
 
-interface Saved { playlists: Playlist[]; liked: Track[]; recents: Track[]; places: Card[] }
+interface Saved { playlists: Playlist[]; liked: Track[]; recents: Track[]; places: Card[]; searches: Found[] }
 interface Library extends Saved {
   loaded: boolean
   device: Track[]
@@ -20,13 +20,17 @@ interface Library extends Saved {
   like(track: Track): boolean
   played(track: Track): void
   visited(card: Card): void
+  /** Something opened from Search, or words that were looked for. The newest comes first, and nothing is listed twice. */
+  searched(found: Found): void
+  /** Takes one search away, or all of them. */
+  unsearch(id?: string): void
   /** Drops the shortcuts to an account's own playlists. What was saved in Raag stays. */
   leaveAccount(): void
   replaceTrack(oldId: string, track: Track): void
   scanDevice(pick: boolean): Promise<void>
 }
 
-const KEYS = ['playlists', 'liked', 'recents', 'places'] as const
+const KEYS = ['playlists', 'liked', 'recents', 'places', 'searches'] as const
 
 /** Raag 1.0 on Android kept the library elsewhere. Copy it in once, and never over something newer. */
 async function bringOver() {
@@ -42,7 +46,7 @@ async function bringOver() {
 }
 
 export const useLibrary = create<Library>((set, get) => ({
-  loaded: false, playlists: [], liked: [], recents: [], places: [], device: [], scanning: false,
+  loaded: false, playlists: [], liked: [], recents: [], places: [], searches: [], device: [], scanning: false,
   async restore() {
     try {
       await bringOver()
@@ -62,7 +66,7 @@ export const useLibrary = create<Library>((set, get) => ({
     return p
   },
   edit(id, change) { set(s => ({ playlists: s.playlists.map(p => (p.id === id ? change(p) : p)) })) },
-  remove(id) { set(s => ({ playlists: s.playlists.filter(p => p.id !== id), places: s.places.filter(c => c.id !== 'raag:' + id) })) },
+  remove(id) { set(s => ({ playlists: s.playlists.filter(p => p.id !== id), places: s.places.filter(c => c.id !== 'raag:' + id), searches: s.searches.filter(f => f.id !== 'raag:' + id) })) },
   addTo(id, tracks) {
     const have = new Set(get().playlists.find(p => p.id === id)?.tracks.map(t => t.id))
     const fresh = tracks.filter(t => !have.has(t.id))
@@ -76,7 +80,12 @@ export const useLibrary = create<Library>((set, get) => ({
   },
   played(track) { set(s => ({ recents: [track, ...s.recents.filter(t => t.id !== track.id)].slice(0, 60) })) },
   visited(card) { set(s => ({ places: [card, ...s.places.filter(c => c.id !== card.id)].slice(0, 20) })) },
-  leaveAccount() { set(s => (s.places.every(opensForAll) ? s : { places: s.places.filter(opensForAll) })) },
+  searched(found) { set(s => ({ searches: [found, ...s.searches.filter(f => f.id !== found.id)].slice(0, 50) })) },
+  unsearch(id) { set(s => ({ searches: id ? s.searches.filter(f => f.id !== id) : [] })) },
+  leaveAccount() {
+    const stays = (f: Found) => f.kind === 'words' || opensForAll(f)
+    set(s => (s.places.every(opensForAll) && s.searches.every(stays) ? s : { places: s.places.filter(opensForAll), searches: s.searches.filter(stays) }))
+  },
   replaceTrack(oldId, track) {
     const swap = (list: Track[]) => (list.some(t => t.id === oldId) ? list.map(t => (t.id === oldId ? track : t)) : list)
     set(s => ({ playlists: s.playlists.map(p => { const tracks = swap(p.tracks); return tracks === p.tracks ? p : { ...p, tracks } }), liked: swap(s.liked), recents: swap(s.recents) }))

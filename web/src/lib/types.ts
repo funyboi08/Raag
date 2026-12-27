@@ -39,6 +39,9 @@ export interface Card {
   track?: Track
 }
 
+/** What Search remembers: something opened from the results, or only the words that were looked for. */
+export type Found = Card | { kind: 'words'; id: string; title: string }
+
 export interface Shelf {
   title: string
   strap?: string

@@ -31,7 +31,7 @@ export const Row = memo(function Row({ track, onPlay, onMenu, number, plain, sub
 const ROW = 64
 
 /** Draws only the rows near the viewport, so a 5,000-song list scrolls like a short one. */
-export function TrackList({ tracks, from, playlistId, plain, sub, onEnd }: { tracks: Track[]; sub?(t: Track): string; from?: Card; playlistId?: string; plain?: boolean; onEnd?(): void }) {
+export function TrackList({ tracks, from, playlistId, plain, sub, onEnd, onPick }: { tracks: Track[]; sub?(t: Track): string; from?: Card; playlistId?: string; plain?: boolean; onEnd?(): void; onPick?(t: Track): void }) {
   const box = useRef<HTMLDivElement>(null)
   const [range, setRange] = useState<[number, number]>([0, 24])
   const end = useRef(onEnd)
@@ -59,7 +59,7 @@ export function TrackList({ tracks, from, playlistId, plain, sub, onEnd }: { tra
       <div style={{ transform: `translateY(${range[0] * ROW}px)` }}>
         {tracks.slice(range[0], range[1]).map((t, i) => {
           const index = range[0] + i
-          return <Row key={index + t.id} track={t} number={index + 1} plain={plain} sub={sub?.(t)} onPlay={() => playAll(tracks, index, from)} onMenu={() => useUI.getState().set({ sheet: { name: 'track', track: t, playlistId, index } })} />
+          return <Row key={index + t.id} track={t} number={index + 1} plain={plain} sub={sub?.(t)} onPlay={() => { onPick?.(t); playAll(tracks, index, from) }} onMenu={() => useUI.getState().set({ sheet: { name: 'track', track: t, playlistId, index } })} />
         })}
       </div>
     </div>
@@ -116,11 +116,11 @@ export const ShelfView = memo(function ShelfView({ shelf }: { shelf: Shelf }) {
   )
 })
 
-export function CardRow({ card, right }: { card: Card; right?: ReactNode }) {
+export function CardRow({ card, right, icon, onPick }: { card: Card; right?: ReactNode; icon?: string; onPick?(): void }) {
   return (
     <div className="row">
-      <button type="button" title={card.title} className={cx('row-main', card.kind === 'artist' && 'round')} onClick={() => useUI.getState().openCard(card)}>
-        <Art url={card.art} seed={card.title} px={48} icon={placeIcon(card.id)} />
+      <button type="button" title={card.title} className={cx('row-main', card.kind === 'artist' && 'round')} onClick={onPick ?? (() => useUI.getState().openCard(card))}>
+        <Art url={card.art} seed={card.title} px={48} icon={icon ?? placeIcon(card.id)} />
         <span className="row-text"><span className="row-title">{card.title}</span><span className="row-sub">{card.subtitle}</span></span>
       </button>
       {right}

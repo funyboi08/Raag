@@ -9,13 +9,13 @@ import { sizedArt } from '../lib/art'
 import { normalise } from '../lib/match'
 import { moodArt } from '../lib/moodArt'
 import { plural, totalText } from '../lib/text'
-import { ready, type Card, type Collection, type Mood, type Playlist, type Shelf, type Suggestions, type Track } from '../lib/types'
+import { ready, type Card, type Collection, type Found, type Mood, type Playlist, type Shelf, type Suggestions, type Track } from '../lib/types'
 import { useLibrary } from '../store/library'
 import { lastHome } from '../lib/lastHome'
 import { matchPlaylist, useMatching } from '../store/matcher'
-import { current, playAll, toggle, usePlayer } from '../store/player'
+import { current, playAll, playSong, toggle, usePlayer } from '../store/player'
 import { useUI, type Route } from '../store/ui'
-import { archiveItem, freeSearch } from '../lib/free'
+import { archiveItem, freeSearch, isLive } from '../lib/free'
 import { FreeMusic, FreeOnHome, FreePage } from './free'
 import { DayPage, RaagOfTheHour, RaagPage } from './raags'
 import { Downloads, SettingsPage } from './settings'
@@ -125,6 +125,31 @@ function useNewest<T>(value: T | undefined, on: boolean) {
   return last.current
 }
 
+/** Remembers what was opened from the results. */
+const found = (card: Card) => useLibrary.getState().searched(card)
+const foundSong = (t: Track) => found({ kind: 'song', id: t.id, title: t.title, subtitle: t.artist, art: t.art, track: t })
+const KINDS = { song: 'Song', artist: 'Artist', album: 'Album', playlist: 'Playlist', podcast: 'Podcast' }
+/** YouTube Music often names the kind already. */
+const kindOf = (c: Card) => (/^(song|artist|album|single|ep|playlist|podcast|episode)\b/i.test(c.subtitle) ? c.subtitle : [isLive(c.track) ? 'Radio' : KINDS[c.kind], c.subtitle].filter(Boolean).join(' • '))
+
+function Recent({ again }: { again(words: string): void }) {
+  const list = useLibrary(s => s.searches), [all, setAll] = useState(false)
+  if (!list.length) return null
+  const open = (f: Found) => {
+    if (f.kind === 'words') return again(f.title)
+    found(f)
+    if (f.track) void playSong(f.track); else useUI.getState().openCard(f)
+  }
+  return (
+    <section className="shelf">
+      <div className="shelf-head"><h2>Recent searches</h2><button type="button" className="text-btn" onClick={() => useLibrary.getState().unsearch()}>Clear all</button></div>
+      {list.slice(0, all ? 50 : 8).map(f => <CardRow key={f.id} icon={f.kind === 'words' ? 'search' : undefined} card={f.kind === 'words' ? { ...f, kind: 'song', subtitle: 'Search' } : { ...f, subtitle: kindOf(f) }} onPick={() => open(f)}
+        right={<IconButton label={`Remove ${f.title} from recent searches`} icon="close" size={18} onClick={() => useLibrary.getState().unsearch(f.id)} />} />)}
+      {list.length > 8 && <button type="button" className="btn small" onClick={() => setAll(!all)}>{all ? 'Show less' : 'Show all'}</button>}
+    </section>
+  )
+}
+
 function Search() {
   const [text, setText] = useState(looking.text), [done, setDone] = useState(looking.done), [filter, setFilter] = useState<string>('all')
   looking = { text, done }
@@ -144,7 +169,11 @@ function Search() {
   const home = useHome()
   const fresh = home.data?.shelves.find(s => s.layout === 'cards')
   const box = useRef<HTMLInputElement>(null)
-  const go = (q: string) => { setText(q); setDone(true); box.current?.blur() }
+  const go = (q: string) => {
+    const words = q.trim()
+    useLibrary.getState().searched({ kind: 'words', id: 'words:' + words.toLowerCase(), title: words })
+    setText(q); setDone(true); box.current?.blur()
+  }
   const clear = () => { setText(''); setDone(false); setFilter('all'); box.current?.focus() }
   const best = !done && filter === 'all' ? hint?.items.slice(0, 4) ?? [] : []
   const onDevice = filter === 'device' || (filter === 'all' && mine.songs.length > 0)
@@ -161,14 +190,15 @@ function Search() {
           {!done && hint && hint.words.length > 0 && <div className="hints">{hint.words.slice(0, 4).map(w => <button key={w} type="button" className="menu-item" onClick={() => go(w)}><Icon name="search" size={18} /><Finish typed={typed} words={w} /></button>)}</div>}
           <div className="chips" role="tablist">{FILTERS.map(([k, l]) => <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}>{l}</button>)}</div>
           {best.length > 0 && <Results shelf={{ title: 'Best matches', layout: 'songs', items: best }} />}
-          {onDevice && <section className="shelf"><h2>On this device</h2>{mine.songs.length ? <TrackList tracks={filter === 'all' ? mine.songs.slice(0, 4) : mine.songs.slice(0, 200)} /> : <p className="quiet">No songs on this device match “{typed}”.</p>}</section>}
-          {filter === 'all' && mine.lists.length > 0 && <section className="shelf"><h2>Your playlists</h2>{mine.lists.slice(0, 4).map(p => <CardRow key={p.id} card={{ kind: 'playlist', id: 'raag:' + p.id, title: p.name, subtitle: plural(p.tracks.length, 'song'), art: p.art ?? p.tracks[0]?.art }} />)}</section>}
+          {onDevice && <section className="shelf"><h2>On this device</h2>{mine.songs.length ? <TrackList tracks={filter === 'all' ? mine.songs.slice(0, 4) : mine.songs.slice(0, 200)} onPick={foundSong} /> : <p className="quiet">No songs on this device match “{typed}”.</p>}</section>}
+          {filter === 'all' && mine.lists.length > 0 && <section className="shelf"><h2>Your playlists</h2>{mine.lists.slice(0, 4).map(p => { const card: Card = { kind: 'playlist', id: 'raag:' + p.id, title: p.name, subtitle: plural(p.tracks.length, 'song'), art: p.art ?? p.tracks[0]?.art }; return <CardRow key={p.id} card={card} onPick={() => { found(card); useUI.getState().openCard(card) }} /> })}</section>}
           {filter !== 'device' && (shown
             ? shown.length ? shown.map(s => <Results key={s.title} shelf={s} />) : query === typed && <Empty icon="search" title={`Nothing for “${typed}”`}>Check the spelling or try the artist’s name.</Empty>
             : online.error ? <Offline error={online.error} retry={online.retry} free={filter === 'free'} /> : !best.length && <Skeleton />)}
         </>
       ) : (
         <>
+          <Recent again={go} />
           {fresh && <section className="shelf"><h2>{fresh.title || 'Discover something new'}</h2><Rail className="tall">{fresh.items.map((c, i) => <button key={i} type="button" className="tall-card" onClick={() => (c.track ? playAll([c.track]) : useUI.getState().openCard(c))}><Art url={c.art} seed={c.title} px={200} /><span>{c.title}</span></button>)}</Rail></section>}
           <section className="shelf"><h2>Browse all</h2>
             {moods.data ? <div className="moods">{moods.data.map((m, i) => <MoodTile key={m.title} mood={m} tone={(i + (i >> 1)) % 4} />)}</div>
@@ -189,7 +219,7 @@ function Finish({ typed, words }: { typed: string; words: string }) {
 function Results({ shelf }: { shelf: Shelf }) {
   const tracks = shelf.items.map(i => i.track).filter((t): t is Track => !!t)
   const cards = shelf.items.filter(i => !i.track)
-  return <section className="shelf">{shelf.title && <h2>{shelf.title}</h2>}{cards.map((c, i) => <CardRow key={i + c.id} card={c} />)}{tracks.length > 0 && <TrackList tracks={tracks} />}</section>
+  return <section className="shelf">{shelf.title && <h2>{shelf.title}</h2>}{cards.map((c, i) => <CardRow key={i + c.id} card={c} onPick={() => { found(c); useUI.getState().openCard(c) }} />)}{tracks.length > 0 && <TrackList tracks={tracks} onPick={foundSong} />}</section>
 }
 
 function MoodTile({ mood, tone }: { mood: Mood; tone: number }) {
