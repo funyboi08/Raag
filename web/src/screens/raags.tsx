@@ -43,7 +43,7 @@ function PlayRaag({ p, small }: { p: Prahar; small?: boolean }) {
   const [busy, setBusy] = useState(false)
   const play = async () => {
     setBusy(true)
-    try { playAll(await classical(p), 0, raagCard(p), false) } catch (e) { useUI.getState().say((e as Error).message) } finally { setBusy(false) }
+    try { playAll(await classical(p), -1, raagCard(p)) } catch (e) { useUI.getState().say((e as Error).message) } finally { setBusy(false) }
   }
   return small
     ? <IconButton label={`Play Raag ${p.raag}`} icon="play" size={20} className={cx('raag-play', busy && 'busy')} disabled={busy} onClick={play} />
@@ -93,14 +93,14 @@ export function RaagPage({ raag }: { raag: string }) {
   const found = useRemote(kind === 'free' ? 'raag:free:' + p.raag : null, () => raagRecordings(freeNames(p)))
   const tracks = r.data ?? [], card = raagCard(p)
   const here = usePlayer(s => { const id = current(s)?.id; return !!id && tracks.some(t => t.id === id) }), playing = usePlayer(s => s.status === 'playing') && here
-  const playFirst = () => archiveItem(found.data![0].id.slice(5)).then(c => playAll(c.tracks, 0, found.data![0], false)).catch(e => useUI.getState().say(e.message))
+  const playFirst = () => archiveItem(found.data![0].id.slice(5)).then(c => playAll(c.tracks, -1, found.data![0])).catch(e => useUI.getState().say(e.message))
   return (
     <div className="screen">
       <Back />
       <header className="hour raag-head glass">
         <Deva p={p} />
         <div><p>{p.hours}</p><h1>Raag {p.raag}</h1><p>{p.mood}</p></div>
-        <button type="button" className="play accent" aria-label={playing ? 'Pause' : `Play Raag ${p.raag}`} disabled={kind === 'free' ? !found.data?.length : !tracks.length} onClick={() => (here ? toggle() : kind === 'free' ? playFirst() : playAll(tracks, 0, card, false))}><Icon name={playing ? 'pause' : 'play'} size={26} /></button>
+        <button type="button" className="play accent" aria-label={playing ? 'Pause' : `Play Raag ${p.raag}`} disabled={kind === 'free' ? !found.data?.length : !tracks.length} onClick={() => (here ? toggle() : kind === 'free' ? playFirst() : playAll(tracks, -1, card))}><Icon name={playing ? 'pause' : 'play'} size={26} /></button>
       </header>
       <dl className="raag-notes"><div><dt>Why this hour</dt><dd>{p.why}</dd></div><div><dt>What to listen for</dt><dd>{p.hear}</dd></div></dl>
       <Choice<Kind> label="Kind of songs" value={kind} options={[['films', 'Film songs'], ['classical', 'Classical'], ['free', 'Free']]} onChange={setKind} />

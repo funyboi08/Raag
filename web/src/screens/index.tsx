@@ -7,6 +7,7 @@ import { openService, SERVICES, serviceName } from '../components/sheets'
 import { call, platform, ytm } from '../lib/bridge'
 import { sizedArt } from '../lib/art'
 import { drawn } from '../lib/cover'
+import { later } from '../lib/later'
 import { useAway } from '../lib/online'
 import { normalise } from '../lib/match'
 import { moodArt } from '../lib/moodArt'
@@ -16,13 +17,14 @@ import { useLibrary } from '../store/library'
 import { saved } from '../store/offline'
 import { lastHome } from '../lib/lastHome'
 import { matchPlaylist, useMatching } from '../store/matcher'
-import { current, playAll, playSong, toggle, usePlayer } from '../store/player'
+import { current, playAll, playSong, toggle, toggleShuffle, usePlayer } from '../store/player'
 import { useUI, type Route } from '../store/ui'
 import { archiveItem, freeSearch, isLive } from '../lib/free'
 import { FreeMusic, FreeOnHome, FreePage } from './free'
 import { DayPage, RaagOfTheHour, RaagPage } from './raags'
-import { Downloads, SettingsPage } from './settings'
 import { AddFolder, Back, signIn } from './parts'
+
+const SettingsPage = later(() => import('./settings').then(m => m.SettingsPage)), Downloads = later(() => import('./settings').then(m => m.Downloads))
 
 export function Screen({ route }: { route: Route }) {
   switch (route.name) {
@@ -245,6 +247,12 @@ function MoodPage({ mood }: { mood: Mood }) {
   return <div className="screen"><Back title={mood.title} />{r.data?.map((s, i) => <ShelfView key={i} shelf={s} />)}{!r.data && (r.error ? <Offline error={r.error} retry={r.retry} /> : <><Skeleton tiles /><Skeleton tiles /></>)}</div>
 }
 
+/** The same switch as in the player. It says what it did, because nothing else on this page moves. */
+function ShuffleSwitch() {
+  const on = usePlayer(s => s.shuffle)
+  return <IconButton label="Shuffle" icon="shuffle" size={26} on={on} className="switch-btn" onClick={() => { toggleShuffle(); useUI.getState().say(on ? 'Shuffle is off' : 'Shuffle is on') }} />
+}
+
 function Header({ title, subtitle, detail, art, round, bare, tracks, card, children }: { bare?: boolean; title: string; subtitle: string; detail?: string; art?: string; round?: boolean; tracks: Track[]; card: Card; children?: React.ReactNode }) {
   const [here, playing] = usePlayer(useShallow(s => { const id = current(s)?.id, on = !!id && tracks.some(t => t.id === id); return [on, on && s.status === 'playing'] }))
   return (
@@ -254,8 +262,8 @@ function Header({ title, subtitle, detail, art, round, bare, tracks, card, child
         <div className="coll-title"><h1>{title}</h1>{detail && <span>{detail}</span>}</div>
         <p>{subtitle}</p>
         <div className="coll-actions">{children}<span className="gap" />
-          <IconButton label="Shuffle play" icon="shuffle" size={26} disabled={!tracks.length} onClick={() => playAll(tracks, -1, card, true)} />
-          <button type="button" className="play accent" aria-label={playing ? 'Pause' : `Play ${title}`} disabled={!tracks.length} onClick={() => (here ? toggle() : playAll(tracks, 0, card, false))}><Icon name={playing ? 'pause' : 'play'} size={28} /></button>
+          <ShuffleSwitch />
+          <button type="button" className="play accent" aria-label={playing ? 'Pause' : `Play ${title}`} disabled={!tracks.length} onClick={() => (here ? toggle() : playAll(tracks, -1, card))}><Icon name={playing ? 'pause' : 'play'} size={28} /></button>
         </div>
       </div>
     </header>

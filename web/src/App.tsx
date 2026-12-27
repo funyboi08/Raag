@@ -79,7 +79,7 @@ export function App() {
   useEffect(() => {
     if (glass !== 'auto') return setPace(glass === 'simple')
     setPace(false)
-    if (platform === 'android') return keepPace(document.getElementById('scroller')!)
+    if (platform !== 'web') return keepPace(document.getElementById('scroller')!)
   }, [glass])
   return (
     <div className="app">

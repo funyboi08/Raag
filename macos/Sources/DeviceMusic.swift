@@ -14,7 +14,7 @@ final class DeviceMusic {
     private var songs: [String: Song] = [:]
     private let player = AVPlayer()
     private var playing = ""
-    private var web = false, failure: NSKeyValueObservation?, buffer: NSKeyValueObservation?, slow: WebSource?, enough = 8.0, ahead: (id: String, source: WebSource)?
+    private var web = false, failure: NSKeyValueObservation?, buffer: NSKeyValueObservation?, slow: WebSource?, enough = 8.0, ahead: (id: String, source: WebSource)?, clock: Any?
     private var observers: [Any] = []
     private let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(Kept.folder, isDirectory: true)
     private var index: URL { home.appendingPathComponent("device.json") }
@@ -23,13 +23,7 @@ final class DeviceMusic {
     init() {
         try? FileManager.default.createDirectory(at: covers, withIntermediateDirectories: true)
         if let d = try? Data(contentsOf: index), let list = try? JSONDecoder().decode([Song].self, from: d) { songs = Dictionary(list.map { ($0.id, $0) }) { $1 } }
-        observers.append(player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 2), queue: .main) { [weak self] t in
-            MainActor.assumeIsolated {
-                guard let self, self.player.timeControlStatus == .playing, let of = self.player.currentItem?.duration.seconds, of.isFinite || self.web else { return }
-                // Live radio has no length.
-                self.onEvent?("device.time", ["id": self.playing, "at": t.seconds.isFinite ? t.seconds : 0, "of": of.isFinite ? of : 0])
-            }
-        } as Any)
+        beat(500)
         observers.append(player.observe(\.timeControlStatus) { [weak self] _, _ in
             Task { @MainActor in
                 guard let self, !self.playing.isEmpty else { return }
@@ -220,6 +214,17 @@ final class DeviceMusic {
         guard Kept.song(id) == nil, let url = URL(string: address), WebSource.suits(url) else { return }
         let s = source(id, url)
         s.begin(); ahead = (id, s)
+    }
+    /// How often to report the time. It costs power, so Raag asks for less while nobody can see it.
+    func beat(_ ms: Int) {
+        if let clock { player.removeTimeObserver(clock) }
+        clock = player.addPeriodicTimeObserver(forInterval: CMTime(value: CMTimeValue(ms), timescale: 1000), queue: .main) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self, self.player.timeControlStatus == .playing, let of = self.player.currentItem?.duration.seconds, of.isFinite || self.web else { return }
+                // Live radio has no length.
+                self.onEvent?("device.time", ["id": self.playing, "at": t.seconds.isFinite ? t.seconds : 0, "of": of.isFinite ? of : 0])
+            }
+        }
     }
     /// Keeps the song that is playing on this Mac. False when the disk is too full.
     func keep(_ id: String, extra: Bool) -> Bool { Kept.song(id) != nil || id != playing || slow?.keep(extra: extra) ?? true }

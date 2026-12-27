@@ -72,7 +72,7 @@ let after = ''
 /** Someone wants to hear something. A song asked for while the page is off the screen waits, and starts when it is back. */
 let going = false
 let volume = 100
-let ticking = 0
+let ticking = 0, beat = 500      // Milliseconds between reports of the time.
 let last = ''
 let op = 0
 /** Playing together with another device: where the song was, and when, by this device's clock. */
@@ -167,13 +167,14 @@ async function hook() {
     p.addEventListener('onError', (code: number) => { cued.id = ''; post({ type: 'error', code, videoId: wanted }) })
   }
   if (!ticking) {
-    ticking = window.setInterval(report, 500)
+    ticking = window.setInterval(report, beat)
     document.addEventListener('visibilitychange', () => { const now = player(); if (!document.hidden && going && now?.getPlayerState?.() === -1) now.playVideo() })
   }
   return p
 }
 
 const methods: Record<string, (p: any) => any> = {
+  beat({ ms }) { beat = ms; if (!ticking) return; clearInterval(ticking); ticking = window.setInterval(report, beat); report() },
   async status() {
     await net()
     const cfg = window.ytcfg

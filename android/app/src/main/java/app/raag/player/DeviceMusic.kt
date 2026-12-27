@@ -49,6 +49,7 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
             AudioManager.AUDIOFOCUS_GAIN -> if (interrupted) { PlaybackService.stayAwake(context); play(hasFocus = true) }
         }
     }, main).build()
+    private var gap = 500L
     private val ticker = object : Runnable {
         override fun run() {
             val p = player ?: return
@@ -58,7 +59,7 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
                 lastAt = at
                 emit("device.time", JSONObject().put("id", id).put("at", at).put("of", p.duration.coerceAtLeast(0) / 1000.0))
             }
-            main.postDelayed(this, 500)
+            main.postDelayed(this, gap)
         }
     }
 
@@ -188,6 +189,8 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
         ahead?.second?.close(); ahead = null
         if (kept.song(key) == null && WebSource.suits(url)) ahead = key to source(key, url).also { it.begin() }
     }
+    /** How often to report the time. It costs power, so Raag asks for less while nobody can see it. */
+    fun beat(ms: Long) { gap = ms; main.removeCallbacks(ticker); if (ready) main.post(ticker) }
     /** Keeps the song that is playing on this phone. False when the phone is too full. */
     fun keep(key: String, more: Boolean) = kept.song(key) != null || key != id || slow?.keep(more) ?: true
     fun volume(v: Double) { level = v.toFloat().coerceIn(0f, 1f); player?.setVolume(level, level) }

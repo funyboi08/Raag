@@ -17,6 +17,8 @@ export interface Shared {
   shuffle: boolean
   /** Left out when it has not changed. */
   queue?: Track[]
+  /** With shuffle on: where each song is in the list's own order. Raag 1.6 does not send it. */
+  places?: number[]
 }
 
 /** Two people can press a button at the same moment. Both devices then settle on the same one. */

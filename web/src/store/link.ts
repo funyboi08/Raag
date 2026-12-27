@@ -4,7 +4,7 @@ import { load, save } from '../lib/db'
 import { isLive } from '../lib/free'
 import { newer, nowAt, packed, unpacked, type Shared } from '../lib/together'
 import type { Track } from '../lib/types'
-import { adopt, clock, current, isAppHidden, next, onScreenReturn, others, ownPlayer, songKey, toggle, usePlayer } from './player'
+import { adopt, clock, current, isAppHidden, next, onScreenReturn, others, ownPlayer, placesOf, setBeat, songKey, toggle, usePlayer } from './player'
 import { useSettings } from './settings'
 import { useUI } from './ui'
 
@@ -185,7 +185,7 @@ const late = () => useSettings.getState().late / 1000
 
 function snapshot(): Shared {
   const s = usePlayer.getState(), p = packed(s.queue, s.index)
-  return { rev: shared.rev, by: shared.by, index: p.index, queue: p.queue, playing: sounding(), loading: s.status === 'loading', at: clock.at, when: Date.now(), repeat: s.repeat, shuffle: s.shuffle }
+  return { rev: shared.rev, by: shared.by, index: p.index, queue: p.queue, playing: sounding(), loading: s.status === 'loading', at: clock.at, when: Date.now(), repeat: s.repeat, shuffle: s.shuffle, ...(s.shuffle && { places: placesOf(s.queue.slice(s.index - p.index, s.index - p.index + p.queue.length)) }) }
 }
 /** Everything, for a device that has just joined. The others are told only what changed. */
 const full = (): Shared => (shared.by === get().me || !shared.by ? { ...snapshot(), rev: shared.rev, by: get().me } : { ...shared })
@@ -210,6 +210,8 @@ function acted() {
 }
 others.acted = acted
 others.leads = leading
+others.close = () => partners().length > 0
+useLink.subscribe((s, was) => { if (s.together !== was.together || s.list !== was.list) setBeat() })
 /** Songs added, removed or shuffled. A song that this device has only looked up is not a change. */
 usePlayer.subscribe((s, was) => {
   if (quiet || !get().together.length || (s.queue === was.queue && s.repeat === was.repeat && s.shuffle === was.shuffle)) return
@@ -227,7 +229,7 @@ const AWAY = 'YouTube Music stops when the screen is off, unless you have Premiu
 others.rejoin = () => {
   if (!get().held || !partners().length || !shared.playing || !shared.queue?.length) return false
   set({ held: '' })
-  quietly(() => adopt(shared.queue!, shared.index, nowAt(shared, 0) + late(), true))
+  quietly(() => adopt(shared.queue!, shared.index, nowAt(shared, 0) + late(), true, shared.places))
   if (!leading()) level(shared.at, shared.when)
   return true
 }
@@ -241,14 +243,14 @@ others.ended = () => { const rev = shared.rev; clearTimeout(waiting); waiting = 
 function apply(s: Shared, from: Device) {
   const queue = s.queue ? unpacked(s.queue) : shared.queue ?? []
   if (!queue.length || !queue[s.index]) return
-  shared = { ...s, queue, when: s.when - from.offset }
+  shared = { ...s, queue, places: s.places ?? (s.queue ? undefined : shared.places), when: s.when - from.offset }
   sentLine = line(queue)
   clearTimeout(waiting)
   set({ held: '' })
   touched = Date.now()
   quietly(() => {
     usePlayer.setState({ repeat: s.repeat === 'all' || s.repeat === 'one' ? s.repeat : 'off', shuffle: !!s.shuffle })
-    adopt(queue, s.index, nowAt(shared, 0) + (s.playing ? late() : 0), !!s.playing)
+    adopt(queue, s.index, nowAt(shared, 0) + (s.playing ? late() : 0), !!s.playing, shared.places)
   })
   if (s.playing && !s.loading) level(shared.at, shared.when)
   for (const id of partners()) if (id !== from.id) post(id, { k: 'state', s: shared })

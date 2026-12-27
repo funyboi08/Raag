@@ -171,6 +171,7 @@ final class Shell: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
             }
         case "device.load": device.load(p["id"] as? String ?? "", at: p["at"] as? Double ?? 0, from: p["url"] as? String) ? reply(id) : fail(id, "That file has moved or was deleted.")
         case "device.prepare": device.prepare(p["id"] as? String ?? "", from: p["url"] as? String ?? ""); reply(id)
+        case "device.beat": device.beat(p["ms"] as? Int ?? 500); reply(id)
         case "device.play": device.play(); reply(id)
         case "device.pause": device.pause(); reply(id)
         case "device.seek": device.seek(p["at"] as? Double ?? 0); reply(id)

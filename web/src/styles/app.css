@@ -89,6 +89,7 @@ small { font-size: 13px }
 .ibtn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--text-2); transition: transform .18s var(--spring), color .15s }
 .ibtn:active, .play:active, .btn:active { transform: scale(.92) }
 .ibtn[aria-pressed='true'], .lit { color: var(--accent) }
+.switch-btn[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 16%, transparent) }
 .segments { display: flex; padding: 6px; border-radius: 24px; height: 48px; gap: 2px; min-width: 0 }
 .segments button { padding: 0 15px; border-radius: 18px; white-space: nowrap; font-size: 15.500px }
 .segments button[aria-selected='true'], .chips button[aria-selected='true'] { background: var(--accent); color: var(--on-accent); font-weight: 600 }
@@ -125,6 +126,7 @@ small { font-size: 13px }
 /* The song that is playing wears its bars on its cover, so no column moves. */
 .row-main > .bars i { background: #e6b875 } .row-main > .bars { position: absolute; left: calc(var(--pad, 0px) + 17px); z-index: 1 } .row.here .row-main > .art::after { content: ''; position: absolute; inset: 0; background: rgb(0 0 0 / .56) }
 .bars.still i { animation: none; transform: scaleY(.35) }
+:root[data-hidden] :is(.bars i, .icon, .ghost, .wash, .page) { animation-play-state: paused }
 @keyframes bars { from { transform: scaleY(.25) } to { transform: scaleY(1) } }
 
 /* Shelves */

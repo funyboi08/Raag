@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react'
 import { pigment, sizedArt } from '../lib/art'
+import { platform } from '../lib/bridge'
 import { drawn } from '../lib/cover'
 import { useAway } from '../lib/online'
 import { pages, shorter } from '../lib/pages'
@@ -50,6 +51,7 @@ export function Skeleton({ rows = 6, tiles }: { rows?: number; tiles?: boolean }
     : <div aria-hidden>{Array.from({ length: rows }, (_, i) => <div key={i} className="row"><span className="art ghost" /><span className="row-text"><span className="ghost line" /><span className="ghost line short" /></span></div>)}</div>
 }
 
+export const outputIcon = (kind?: string) => (kind === 'bluetooth' || kind === 'wired' ? 'headphones' : kind === 'screen' ? 'screen' : kind && kind !== 'builtin' ? 'speaker' : platform === 'android' ? 'phone' : 'laptop')
 /** Liked songs and device songs have no cover of their own. */
 export const placeIcon = (id: string) => (id === 'raag:liked' ? 'heartOn' : id === 'raag:device' ? 'device' : id === 'raag:downloads' ? 'download' : id === 'raag:offline' ? 'check' : undefined)
 
@@ -62,6 +64,9 @@ let age = 0
 const watching = new Set<() => void>()
 const watchAge = (fn: () => void) => { watching.add(fn); return () => { watching.delete(fn) } }
 const AWAY = 'No internet connection. This loads when you are back online.'
+
+/* The answers that no page on screen uses go when Raag is hidden. Saved ones come back from the device at once. */
+globalThis.document?.addEventListener('visibilitychange', () => { if (document.hidden) for (const key of cache.keys()) if (!eyes.get(key)?.size) for (const c of [cache, old, written]) c.delete(key) })
 
 /** A new answer could move the page under someone's finger, so it waits until the top of the page shows. */
 function atTop(fn: () => void) {

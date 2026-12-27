@@ -5,14 +5,13 @@ import { clockText } from '../lib/text'
 import { answer, askForOutputs, cancelConnect, connect, continueHere, forget, leave, lookAtOutputs, playOn, playTogether, setLevel, useLink, useOutputs, type Device, type Output } from '../store/link'
 import { change, useSettings } from '../store/settings'
 import { useUI } from '../store/ui'
-import { Art, IconButton } from './bits'
+import { Art, IconButton, outputIcon } from './bits'
 import { Icon } from './Icon'
 import { Slider } from './Slider'
 
 const phone = platform === 'android', here = phone ? 'phone' : 'Mac'
 const say = (e: Error) => useUI.getState().say(e.message)
 
-export const outputIcon = (kind?: Output['kind']) => (kind === 'bluetooth' || kind === 'wired' ? 'headphones' : kind === 'screen' ? 'screen' : kind && kind !== 'builtin' ? 'speaker' : phone ? 'phone' : 'laptop')
 const KIND: Record<Output['kind'], string> = { builtin: 'Built in', bluetooth: 'Bluetooth', wired: 'Plugged in', usb: 'USB', screen: 'Screen', airplay: 'AirPlay', other: 'Connected' }
 
 function Toggle({ label, on, set, disabled }: { label: string; on: boolean; set(on: boolean): void; disabled?: boolean }) {

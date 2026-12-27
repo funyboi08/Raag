@@ -223,7 +223,7 @@ class MainActivity : Activity() {
         ServiceActivity.imported?.let { ServiceActivity.imported = null; event("service.import", it) }
     }
 
-    override fun onStart() { super.onStart(); onScreen = true; event("screen", true); link.screen(true) }
+    override fun onStart() { super.onStart(); if (parked) unpark(); onScreen = true; event("screen", true); link.screen(true) }
     override fun onStop() { super.onStop(); onScreen = false; event("screen", false); settle(); link.screen(false) }
 
     /** Off the screen YouTube Music may stop a song without Premium. Then the buttons must not claim that it plays. */
@@ -238,6 +238,17 @@ class MainActivity : Activity() {
         if (::ui.isInitialized) ui.keepAwake = active
         if (::engine.isInitialized) engine.keepAwake = active && isPremium
     }
+
+    /** With nothing playing in the background, YouTube Music's heavy page gives its memory back. Android then has less reason to close Raag. */
+    private var parked = false
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level < TRIM_MEMORY_BACKGROUND || onScreen || PlaybackService.isRunning || parked || !::engine.isInitialized || !engineReady || engineOnTop()) return
+        parked = true; engineReady = false
+        engine.loadUrl("about:blank")
+        event("ytm.crashed", true)      // The interface then loads the song again when someone presses play.
+    }
+    private fun unpark() { parked = false; engine.loadUrl(HOME) }
 
     override fun onDestroy() {
         unregisterReceiver(unplugged); unregisterReceiver(downloaded)
@@ -475,6 +486,7 @@ class MainActivity : Activity() {
         when (method) {
             "ytm" -> {
                 val name = p.getString("method"); val params = (p.optJSONObject("params") ?: JSONObject()).toString()
+                if (parked) unpark()
                 if (engineReady) dispatch(id, name, params) else if (pending.size < 60) pending.add(Triple(id, name, params))
             }
             "ytm.show" -> { showEngine(p.optBoolean("signIn")); reply(id) }
@@ -508,6 +520,7 @@ class MainActivity : Activity() {
             "device.seek" -> { device.seek(p.optDouble("at", 0.0)); reply(id) }
             "device.volume" -> { device.volume(p.optDouble("value", 1.0)); reply(id) }
             "device.prepare" -> { device.prepare(p.optString("id"), p.optString("url")); reply(id) }
+            "device.beat" -> { device.beat(p.optLong("ms", 500)); reply(id) }
             "song.keep" -> if (device.keep(p.optString("id"), p.optBoolean("extra"))) reply(id) else fail(id, "full")
             "songs.have" -> work.execute { val ids = p.optJSONArray("ids") ?: JSONArray(); reply(id, JSONArray((0 until ids.length()).map { ids.getString(it) }.filter { kept.song(it) != null })) }
             "library.old" -> when {

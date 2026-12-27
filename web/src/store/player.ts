@@ -4,6 +4,7 @@ import { call, on, platform, ytm } from '../lib/bridge'
 import { load, save } from '../lib/db'
 import { freeUrl, isLive, moreLike, sourceOf } from '../lib/free'
 import { savedCopy } from '../lib/match'
+import { mix } from '../lib/shuffle'
 import { away } from '../lib/online'
 import { ready, type Card, type Track } from '../lib/types'
 import { quality, useSettings } from './settings'
@@ -42,8 +43,20 @@ export function onTick(fn: () => void) { ticks.add(fn); return () => { ticks.del
 function tick(at: number, of: number) {
   clock.at = at; clock.of = of
   if (awaitingPlay && at > retryStartAt + 0.15) confirmPlaying()
-  ticks.forEach(fn => fn()); drowse()
+  ticks.forEach(fn => fn()); drowse(); setBeat()
 }
+
+/* Nobody sees the time while Raag is hidden, so the players then report it less often. A song that has yet to start, the last moments of the sleep timer, and playing together still need it twice a second. */
+let brisk = true
+export function setBeat() {
+  const { sleep } = get(), want = !isAppHidden() || awaitingPlay || get().status === 'loading' || others.close() || (typeof sleep === 'number' && sleep - Date.now() < 20_000)
+  if (want === brisk) return
+  brisk = want
+  const ms = want ? 500 : 5000
+  void call('device.beat', { ms }).catch(() => {})
+  void ytm('beat', { ms }).catch(() => {})
+}
+on('ytm.ready', () => { if (!brisk) void ytm('beat', { ms: 5000 }).catch(() => {}) })
 
 /* How many seconds of this song were really heard. Moving about in it does not count, and neither does an ad. */
 export let listened = 0
@@ -61,6 +74,8 @@ function hear(at: number) {
 export const others = {
   acted() {},
   leads: () => true,
+  /** Another device plays the same song right now. */
+  close: () => false,
   ended() {},
   /** The song stopped although nobody here asked for it. */
   stopped() {},
@@ -69,6 +84,10 @@ export const others = {
 }
 
 let order: Track[] = []      // The queue before shuffling.
+/** Where each of these songs is in the list's own order. Kept and shared next to a shuffled queue, so shuffle can be turned off again. */
+export const placesOf = (part: Track[]) => { const at = new Map(order.map((t, i) => [t, i])); return part.map((t, i) => at.get(t) ?? 1e6 + i) }
+const inOrder = (queue: Track[], places: unknown): Track[] =>
+  Array.isArray(places) && places.length === queue.length && places.every(n => typeof n === 'number') ? queue.map((t, i) => ({ t, n: places[i] as number })).sort((a, b) => a.n - b.n).map(x => x.t) : queue
 let attempt = 0              // Marks a load as stale once a newer one starts.
 let cold = false             // Restored from last time, not loaded into a player yet.
 let skips = 0
@@ -83,8 +102,13 @@ export function onScreenReturn(fn: () => void) {
 on('screen', (visible: boolean) => {
   const was = nativeHidden
   nativeHidden = !visible
+  shown()
   if (was && visible) screenListeners.forEach(fn => fn(true))
 })
+
+/** Nothing on the page needs to move while nobody can see it. */
+function shown() { document.documentElement.toggleAttribute?.('data-hidden', isAppHidden()); setBeat() }
+document.addEventListener('visibilitychange', shown)
 
 let retryTimer = 0
 let awaitingPlay = false
@@ -117,6 +141,7 @@ function giveUp() {
 function armRetry(track: Track, ms = 4500) {
   clearTimeout(retryTimer)
   awaitingPlay = true
+  setBeat()
   retryStartAt = clock.at
   const id = track.id
   retryTimer = window.setTimeout(() => {
@@ -136,10 +161,11 @@ function armRetry(track: Track, ms = 4500) {
   }, ms)
 }
 
-const shuffled = <T,>(list: T[]): T[] => {
-  const a = [...list]
-  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] }
-  return a
+/** Puts a newer version of a song in its place, such as one with its match, in the queue and in the list's own order. */
+function swap(was: Track, now: Track) {
+  if (was === now) return
+  order = order.map(t => (t === was ? now : t))
+  set(s => ({ queue: s.queue.map(t => (t === was ? now : t)) }))
 }
 
 /** The next song after this place that can play now, or the one before it. Without internet that leaves some out. */
@@ -148,26 +174,31 @@ function near(index: number, step: 1 | -1, queue = get().queue): number {
   return -1
 }
 
-/** Plays a list from a song that was pressed. A `start` below 0 means that no song was: any good place will do. */
-export function playAll(tracks: Track[], start = 0, from?: Card, shuffle = get().shuffle) {
+/**
+ * Plays a list. `start` is the song that was pressed, or below 0 for the list's own Play button: that begins at the top, or
+ * anywhere when shuffle is on. Shuffle itself only changes when someone presses it. `mixed` false keeps this list in order.
+ */
+export function playAll(tracks: Track[], start = 0, from?: Card, mixed = get().shuffle) {
   if (!tracks.length) return
   if (start >= 0 ? !canPlay(tracks[start]) : near(-1, 1, tracks) < 0) { if (start < 0) useUI.getState().say('None of these play without internet'); return }
   order = tracks
   let queue = tracks, index = start >= 0 ? start : near(-1, 1, tracks)
-  if (shuffle) {
+  if (mixed) {
     const any = away() ? tracks.filter(playsOffline) : tracks
     const first = start >= 0 ? tracks[start] : any[Math.floor(Math.random() * any.length)]
-    queue = [first, ...shuffled(tracks.filter(t => t !== first))]
+    queue = [first, ...mix(without(tracks, first), first)]
     index = 0
   }
-  set({ queue, index: Math.max(0, index), shuffle })
+  set({ queue, index })
   if (from) useLibrary.getState().visited(from)
   skips = 0
   void begin()
 }
+/** The list with one song taken out, once. */
+const without = (list: Track[], t: Track) => { const i = list.indexOf(t); return i < 0 ? list : [...list.slice(0, i), ...list.slice(i + 1)] }
 
 /** Songs to go on with. Without internet those are the ones on this device. */
-const alike = async (t: Track) => (away() ? shuffled(saved()).slice(0, 50) : t.videoId ? ytm<Track[]>('radio', { videoId: t.videoId }) : moreLike(t))
+const alike = async (t: Track) => (away() ? mix(saved(), t).slice(0, 50) : t.videoId ? ytm<Track[]>('radio', { videoId: t.videoId }) : moreLike(t))
 
 /** Plays one song, then keeps going with songs like it. */
 export async function playSong(track: Track) {
@@ -178,8 +209,8 @@ export async function playSong(track: Track) {
     const more = await alike(track)
     if (current()?.id !== track.id) return
     const added = more.filter(t => t.id !== track.id)
-    order = [track, ...added]
-    set({ queue: order })
+    order = [...order, ...added]
+    set(s => ({ queue: [...s.queue, ...added] }))
   } catch { /* The song itself still plays. */ }
 }
 
@@ -207,13 +238,13 @@ async function begin(at = 0, retrying = false) {
   try {
     let track = here(await resolve(wanted))
     if (mine !== attempt) return
-    if (track !== wanted) set(s => ({ queue: s.queue.map((t, i) => (i === s.index ? track : t)) }))
+    swap(wanted, track)
     if (track.localId) {
       void ytm('pause').catch(() => {})
       try { await call('device.load', { id: track.localId, at }) } catch (e) {
         if (!track.videoId || mine !== attempt) throw e
-        const online = track = { ...track, localId: undefined }      // The copy is gone: stream it.
-        set(s => ({ queue: s.queue.map((t, i) => (i === s.index ? online : t)) }))
+        const copy = track, online = track = { ...track, localId: undefined }      // The copy is gone: stream it.
+        swap(copy, online)
         await ytm('load', { videoId: online.videoId, at, quality: quality() })
       }
     } else if (track.free) {
@@ -235,8 +266,7 @@ async function begin(at = 0, retrying = false) {
     announce()
     const following = get().queue[get().index + 1]
     if (following && !ready(following) && !following.missing && !away()) {
-      const found = await resolve(following).catch(() => following)
-      set(s => ({ queue: s.queue.map(t => (t === following ? found : t)) }))
+      swap(following, await resolve(following).catch(() => following))
     }
   } catch (e) {
     if (mine === attempt) { loading = false; skipOver((e as Error).message, false) }
@@ -306,8 +336,13 @@ export async function next(auto = false) {
   const s = get()
   if (auto && s.sleep === 'song') { set({ sleep: null, status: 'paused' }); tick(0, clock.of); cold = true; others.acted(); return announce() }
   if (auto && s.repeat === 'one') return void begin()
-  const on = near(s.index, 1), first = s.repeat === 'all' ? near(-1, 1) : -1
-  if (on >= 0 || first >= 0) { set({ index: on >= 0 ? on : first }); return void begin() }
+  const on = near(s.index, 1)
+  if (on >= 0) { set({ index: on }); return void begin() }
+  if (s.repeat === 'all') {
+    // Every round gets a new order, which does not begin with the song that just ended.
+    const queue = s.shuffle ? mix(s.queue, current(s)) : s.queue, first = near(-1, 1, queue)
+    if (first >= 0) { set({ queue, index: first }); return void begin() }
+  }
   const last = current(s)
   if (s.autoplay && last && (last.videoId || last.free || away())) {
     try {
@@ -365,23 +400,33 @@ function drowse() {
   setTimeout(() => send(get().volume), 600)
 }
 
+/** One switch for all of Raag. It never starts, stops or changes the song that plays. */
 export function toggleShuffle() {
   const s = get(), now = current(s)
   if (!now) return set({ shuffle: !s.shuffle })
-  if (s.shuffle) set({ shuffle: false, queue: order.length ? order : s.queue, index: Math.max(0, order.findIndex(t => t.id === now.id)) })
-  else { order = s.queue; set({ shuffle: true, queue: [now, ...shuffled(s.queue.filter(t => t !== now))], index: 0 }) }
+  if (s.shuffle) {
+    // On from this song, in the list's own order.
+    const index = order.indexOf(now)
+    return set(index < 0 ? { shuffle: false } : { shuffle: false, queue: order, index })
+  }
+  // The song that plays goes on, and so does everything before it. Only what comes next is mixed.
+  order = s.queue
+  set({ shuffle: true, queue: [...s.queue.slice(0, s.index + 1), ...mix(s.queue.slice(s.index + 1), now)] })
 }
 
 export const cycleRepeat = () => set(s => ({ repeat: s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off' }))
 
 export function playNext(track: Track) {
-  if (!current()) return playAll([track])
-  set(s => ({ queue: [...s.queue.slice(0, s.index + 1), track, ...s.queue.slice(s.index + 1)] }))
-  order = [...order, track]
+  const now = current()
+  if (!now) return playAll([track])
+  const added = { ...track }, at = order.indexOf(now)      // A song can be in the list twice. Each has to be found again.
+  order = [...order.slice(0, at + 1), added, ...order.slice(at + 1)]
+  set(s => ({ queue: [...s.queue.slice(0, s.index + 1), added, ...s.queue.slice(s.index + 1)] }))
 }
 
 export function dropFromQueue(index: number) {
   if (index === get().index) return
+  order = without(order, get().queue[index])
   set(s => ({ queue: s.queue.filter((_, i) => i !== index), index: index < s.index ? s.index - 1 : s.index }))
 }
 
@@ -389,11 +434,11 @@ export function dropFromQueue(index: number) {
 export const songKey = (t?: Track) => (t ? `${t.title}|${t.artist}` : '')
 
 /** Takes over a queue from another device: to play it now, or to have it ready where it was left. */
-export function adopt(theirs: Track[], index: number, at: number, play: boolean) {
+export function adopt(theirs: Track[], index: number, at: number, play: boolean, places?: unknown) {
   // Keep what this device already knows about these songs, such as its own copy of a file.
   const known = new Map(get().queue.map(t => [songKey(t), t])), queue = theirs.map(t => known.get(songKey(t)) ?? t)
   const now = current(), same = !cold && get().status !== 'idle' && !!now && songKey(now) === songKey(queue[index])
-  order = queue
+  order = inOrder(queue, places)
   skips = 0
   if (same) {
     const on = get().status === 'playing' || get().status === 'loading'
@@ -532,24 +577,34 @@ usePlayer.subscribe(s => {
   prepareTimer = window.setTimeout(() => void (next!.videoId ? ytm('prepare', { videoId: id }) : call('device.prepare', { id, url: freeUrl(id) })).catch(() => {}), 1500)
 })
 
-/* Remember the queue between launches. */
-let saveTimer = 0
+/* Remember the queue between launches. A queue can be long, so it is only written when it changes. Where you are in it is a note of its own. */
+const LONG = 500
+let saveTimer = 0, stored: { queue: Track[]; from: number; id: number } = { queue: [], from: 0, id: 0 }
+interface Place { index: number; at: number; repeat: Player['repeat']; volume: number; autoplay: boolean; shuffle?: boolean }
 usePlayer.subscribe((s, b) => {
-  if (s.queue === b.queue && s.index === b.index && s.repeat === b.repeat && s.volume === b.volume && s.autoplay === b.autoplay && s.status === b.status) return
+  if (s.queue === b.queue && s.index === b.index && s.repeat === b.repeat && s.shuffle === b.shuffle && s.volume === b.volume && s.autoplay === b.autoplay && s.status === b.status) return
   clearTimeout(saveTimer)
   saveTimer = window.setTimeout(() => {
-    const from = Math.max(0, s.index - 50)
-    void save('player', { queue: s.queue.slice(from, from + 500), index: s.index - from, repeat: s.repeat, volume: s.volume, autoplay: s.autoplay, at: clock.at })
+    const { queue, index, repeat, volume, autoplay, shuffle } = get()
+    const place = (): Place => ({ index: index - stored.from, at: clock.at, repeat, volume, autoplay, shuffle })
+    if (queue !== stored.queue || index < stored.from || (index > stored.from + LONG - 100 && stored.from + LONG < queue.length)) {
+      stored = { queue, from: Math.max(0, index - 50), id: Date.now() }
+      const part = queue.slice(stored.from, stored.from + LONG)
+      void save('player', { ...place(), id: stored.id, queue: part, places: shuffle ? placesOf(part) : undefined })
+    }
+    void save('place', { ...place(), of: stored.id })
   }, 800)
 })
 
 export async function restorePlayer() {
-  const p = await load<Player & { at: number }>('player')
+  const [p, last] = await Promise.all([load<Place & { queue: Track[]; id?: number; places?: number[] }>('player'), load<Place & { of: number }>('place')])
   if (!p || get().queue.length) return
-  order = p.queue
+  const { index, at, repeat, volume, autoplay, shuffle } = last && last.of === p.id && p.queue[last.index] ? last : p
+  order = inOrder(p.queue, p.places)
+  stored = { queue: p.queue, from: 0, id: p.id ?? 0 }
   cold = true
-  set({ queue: p.queue, index: p.index, repeat: p.repeat, volume: p.volume, autoplay: p.autoplay, status: p.queue.length ? 'paused' : 'idle' })
-  tick(p.at ?? 0, current()?.duration ?? 0)
-  if (p.volume !== 1) setVolume(p.volume)
+  set({ queue: p.queue, index, repeat, volume, autoplay, shuffle: !!shuffle, status: p.queue.length ? 'paused' : 'idle' })
+  tick(at ?? 0, current()?.duration ?? 0)
+  if (volume !== 1) setVolume(volume)
   makeReady()
 }
