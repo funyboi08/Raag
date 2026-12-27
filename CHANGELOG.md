@@ -2,6 +2,25 @@
 
 Newest first. Downloads are under [Releases](../../releases). Only the versions marked with a download were kept as finished apps.
 
+## 1.7, 28 December 2026
+
+Mac and Android
+
+- **Smart next song:** when a queue ends, Raag chooses what comes next by what you finish, skip and like. It follows the mood you are in, and three of every ten songs are by someone new. Up next says why each song is there.
+  - Skip two songs of one kind and it turns to something else at once
+  - Songs of your playlists, and songs you added with Play next, stay where they are
+  - A song's menu has Less like this. Settings, Playback turns it off, or makes Raag forget your taste
+  - It starts once you have heard about ten songs, and all of it stays on your device
+- **Shuffle is a switch:** turn it on and the song goes on, with the songs after it mixed. Turn it off and the list goes on in its own order. It stays as you left it, also after a restart.
+- **Works without internet:** free songs you listen to are kept on your device and start at once the next time. Pages and covers you have seen open without internet too. Library has a list of everything that plays offline.
+- **Storage** in Settings shows how much is kept, and clears it. Nothing is deleted by itself.
+- **Search history:** songs, artists, albums and playlists you opened from Search, and words you looked for, are listed there until you remove them.
+- Pressing a search result is followed by songs that fit it, once Raag knows your taste.
+- Uses less power with the window hidden or the screen off.
+- Android: YouTube Music's page gives its memory back when nothing plays in the background.
+- Recently played leaves out songs you heard for less than 10 seconds.
+- Fixed: play on earphones did nothing after a pause of a few minutes.
+
 ## 1.6, 25 December 2026
 
 Mac and Android. [Download](../../releases/tag/v1.6)

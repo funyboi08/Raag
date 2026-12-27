@@ -69,6 +69,10 @@ On a Mac, searching and playing full songs without an account was tested too.
 - **Mac and phone together:** pick up the last song on the other device, or play the same song on both and control it from either one
 - **Controls everywhere:** lock screen, control panel, media keys, earbuds and headsets
 - **Lyrics and Up next**, a swipe apart
+- **Smart next song:** when a queue ends, Raag chooses by what you finish, skip and like, and says why
+- **Shuffle** as a switch that stays on or off
+- **Without internet:** free songs you have listened to, your own files, and pages you have seen
+- **Search history** for songs, artists, albums and playlists
 - **Settings:** light and dark, glass blur, audio quality, data saver, sleep timer, equaliser on Android
 - **The day in raags:** Home shows the raag of the hour. Press it for all eight, each with a short note, film songs based on it and classical recordings.
 - **Private:** no server, no tracking, no Raag account
@@ -155,6 +159,10 @@ Raag then finds each song, looking at your own files first and YouTube Music sec
 
 **Move by hand.** Swipe the small player up to open it and pull it down to close it. Swipe the cover for the next or previous song. Pull the panel up for Lyrics and Up next, and swipe sideways between the two.
 
+**Smart next song.** When a queue ends, Raag goes on with songs that fit. It looks at which songs you finish, skip and like, most of all in the last few minutes, and begins once you have heard about ten. Up next gives the reason for each song. In a song's menu, Less like this keeps that song from coming by itself again. Settings, Playback has the switch, and Forget my taste. Playlists, and songs you add with Play next, keep their order.
+
+**Without internet.** Library, Available offline lists all that plays without internet: your own files, and free songs you have listened to for half a minute. YouTube Music's songs always need internet. Settings, Storage shows how much is kept, and clears it.
+
 **Devices.** Press the name under the play button (on the Mac also the device icon in the player bar), or open Settings, Devices.
 
 - *Where the music plays.* Every connected speaker, screen and pair of headphones, by name, with a switch for each. A Mac can play on several at once. That covers all of the Mac's sound until you go back to one or quit Raag, and the volume keys do nothing meanwhile, so each one gets a slider. Android decides for itself whether it can play on more than one. Where it can't, a switch moves the music.
@@ -192,11 +200,11 @@ Spotify, Apple and Amazon let other apps play their streams only with developer 
 - Spotify, Apple Music and Amazon Music pages opened in Raag on Android also go on playing in the background, with the same controls. Any ads of a free account play as they do on the website.
 - Settings, Playback, Play saved copies makes Raag play the copy on the device when a song you pick is also saved there. It is off unless you turn it on.
 - Search answers as you type: suggestions and best matches first, then songs, artists, albums and playlists.
-- On Android, if scrolling falls behind on a modest phone, Raag stops blurring what is behind the glass bars and keeps everything else. It tries the full effect again after a week.
+- If scrolling falls behind on a modest phone or an older Mac, Raag stops blurring what is behind the glass bars and keeps everything else. It tries the full effect again after a week.
 - If a service changes its pages, parts of Raag can stop working until the matching file is updated: `web/src/ytm/parse.ts` for YouTube Music, `web/src/lib/importers.ts` for links, `web/src/lib/free.ts` for free music and radio, `web/src/engine/reader.ts` for the Import button.
 - YouTube Premium for one person allows [one device at a time](https://support.google.com/youtube/answer/7361503?hl=en), a Two-person plan two and a Family plan six. When YouTube stops a song during Play together, Raag says so and leaves it stopped. Press play to join in again.
 - Your devices talk to each other directly, encrypted, and only on the same Wi-Fi. The key is made when you press Allow. Some guest and office networks keep devices apart, and then they can't find each other. The code is in `Link.swift`, `Link.kt` and `web/src/store/link.ts`.
-- Raag has no server and no tracking. Your library stays on the device.
+- Raag has no server and no tracking. Your library, your search history and what Raag learns about your taste stay on the device. The code that chooses songs is in `web/src/lib/taste.ts`.
 
 ## Build
 
