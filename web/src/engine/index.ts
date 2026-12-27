@@ -150,6 +150,7 @@ function showAd(on: boolean) {
 
 /** Off the screen, YouTube Music may not start a song at all. The shell asks a moment later, and then it counts as paused. */
 function settle() {
+  if (premium()) return
   const state = player()?.getPlayerState?.()
   if (!document.hidden || state === 1 || state === 3) return
   going = false
@@ -281,5 +282,5 @@ if (!window.__raag && location.hostname === 'music.youtube.com') {
       }
     },
   }
-  net().then(() => post({ type: 'ready', signedIn: !!window.ytcfg?.get('LOGGED_IN') }), () => post({ type: 'failed' }))
+  net().then(() => post({ type: 'ready', signedIn: !!window.ytcfg?.get('LOGGED_IN'), premium: premium() }), () => post({ type: 'failed' }))
 }

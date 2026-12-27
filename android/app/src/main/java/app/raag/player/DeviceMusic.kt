@@ -25,6 +25,7 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
     private val main = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
     private var ready = false
+    private var preparing = false
     private var web = false
     private var slow: WebSource? = null
     private var wanted = false           // Whether it should play once it is ready.
@@ -32,11 +33,14 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
         @Suppress("DEPRECATION") it.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "raag:stream").apply { setReferenceCounted(false) }
     }
     private var id = ""
+    private var lastKey = ""
+    private var lastUrl = ""
+    private var lastAt = 0.0
     private var level = 1f
     private val sound = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
     private val audio = context.getSystemService(AudioManager::class.java)
-    private var interrupted = false      // Paused by a call or an alarm, not by a person.
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(sound).setOnAudioFocusChangeListener {
+    private var interrupted = false      // Paused by a call or an alarm, or waiting for focus to return.
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(sound).setAcceptsDelayedFocusGain(true).setOnAudioFocusChangeListener {
         when (it) {
             AudioManager.AUDIOFOCUS_LOSS -> { pause(); interrupted = false }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (player?.isPlaying == true) { pause(); interrupted = true }
@@ -47,7 +51,11 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
         override fun run() {
             val p = player ?: return
             // Live radio has no length.
-            if (p.isPlaying) emit("device.time", JSONObject().put("id", id).put("at", p.currentPosition / 1000.0).put("of", p.duration.coerceAtLeast(0) / 1000.0))
+            if (p.isPlaying) {
+                val at = p.currentPosition / 1000.0
+                lastAt = at
+                emit("device.time", JSONObject().put("id", id).put("at", at).put("of", p.duration.coerceAtLeast(0) / 1000.0))
+            }
             main.postDelayed(this, 500)
         }
     }
@@ -77,9 +85,9 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
 
     fun load(key: String, at: Double, url: String = ""): Boolean {
         release()
-        id = key; wanted = true
+        id = key; lastKey = key; lastUrl = url; lastAt = at; wanted = true; preparing = true
         web = url.startsWith("https://")
-        val uri = if (web) Uri.parse(url) else ContentUris.withAppendedId(source, key.toLongOrNull() ?: return false)
+        val uri = if (web) Uri.parse(url) else ContentUris.withAppendedId(source, key.toLongOrNull() ?: return false.also { preparing = false })
         val p = MediaPlayer()
         return try {
             p.setAudioAttributes(sound)
@@ -87,11 +95,24 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
             if (web && WebSource.suits(url)) p.setDataSource(WebSource(url) { waits -> main.post { if (player === p && ready && wanted) state(if (waits) "loading" else "playing") } }.also { slow = it })
             else if (web) p.setDataSource(url) else p.setDataSource(context, uri)
             p.setVolume(level, level)
-            p.setOnPreparedListener { if (at > 0) it.seekTo((at * 1000).toLong(), MediaPlayer.SEEK_CLOSEST); ready = true; if (wanted) play(); main.post(ticker) }
+            p.setOnPreparedListener {
+                preparing = false
+                if (at > 0) it.seekTo((at * 1000).toLong(), MediaPlayer.SEEK_CLOSEST)
+                ready = true
+                if (wanted) play()
+                main.post(ticker)
+            }
             p.setOnCompletionListener { PlaybackService.stayAwake(context); state("ended") }
             p.setOnErrorListener { _, _, _ ->
-                ready = false
-                if (web) emit("device.error", JSONObject().put("id", id)) else state("paused")
+                val wasWanted = wanted
+                ready = false; preparing = false; wanted = false
+                main.removeCallbacks(ticker)
+                slow?.close(); slow = null
+                runCatching { p.release() }
+                if (player === p) player = null
+                if (wifi.isHeld) wifi.release()
+                // A dropped connection while paused must not skip to the next song; the next play() loads it again.
+                if (wasWanted && web) emit("device.error", JSONObject().put("id", id)) else state("paused")
                 true
             }
             if (web) {
@@ -104,25 +125,46 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
             p.prepareAsync()
             player = p
             true
-        } catch (e: Exception) { p.release(); false }
+        } catch (e: Exception) { preparing = false; p.release(); false }
     }
 
     fun play() {
-        val p = player ?: return
         interrupted = false; wanted = true
-        if (!ready) return state("loading")
-        if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return state("paused")
-        if (web) wifi.acquire()      // The connection has to stay up while the screen is off.
-        p.start(); state("playing")
+        if (preparing) return state("loading")
+        if (!ready || player == null) {
+            if (lastKey.isEmpty()) return state("paused")
+            state("loading")
+            if (!load(lastKey, if (lastKey.startsWith("radio:")) 0.0 else lastAt, lastUrl)) state("paused")
+            return
+        }
+        val p = player ?: return
+        when (audio.requestAudioFocus(focus)) {
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
+                if (web) wifi.acquire()      // The connection has to stay up while the screen is off.
+                p.start(); state("playing")
+            }
+            AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> {
+                interrupted = true
+                state("loading")
+            }
+            else -> {
+                interrupted = true
+                state("paused")
+            }
+        }
     }
 
     fun pause() {
         interrupted = false; wanted = false
         if (wifi.isHeld) wifi.release()
         val p = player ?: return
-        if (!ready) state("paused") else if (p.isPlaying) { p.pause(); state("paused") }
+        if (ready) {
+            lastAt = p.currentPosition / 1000.0
+            if (p.isPlaying) p.pause()
+        }
+        state("paused")
     }
-    fun seek(at: Double) { player?.takeIf { ready }?.seekTo((at * 1000).toLong(), MediaPlayer.SEEK_CLOSEST) }
+    fun seek(at: Double) { lastAt = at; player?.takeIf { ready }?.seekTo((at * 1000).toLong(), MediaPlayer.SEEK_CLOSEST) }
     fun volume(v: Double) { level = v.toFloat().coerceIn(0f, 1f); player?.setVolume(level, level) }
-    fun release() { main.removeCallbacks(ticker); slow?.close(); slow = null; player?.release(); player = null; ready = false; if (wifi.isHeld) wifi.release(); audio.abandonAudioFocusRequest(focus) }
+    fun release() { main.removeCallbacks(ticker); slow?.close(); slow = null; player?.release(); player = null; ready = false; preparing = false; if (wifi.isHeld) wifi.release(); audio.abandonAudioFocusRequest(focus) }
 }

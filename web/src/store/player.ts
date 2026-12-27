@@ -37,7 +37,11 @@ export const ownPlayer = (t?: Track) => t?.localId ?? t?.free
 export const clock = { at: 0, of: 0 }
 const ticks = new Set<() => void>()
 export function onTick(fn: () => void) { ticks.add(fn); return () => { ticks.delete(fn) } }
-function tick(at: number, of: number) { clock.at = at; clock.of = of; ticks.forEach(fn => fn()); drowse() }
+function tick(at: number, of: number) {
+  clock.at = at; clock.of = of
+  if (awaitingPlay && at > retryStartAt + 0.15) confirmPlaying()
+  ticks.forEach(fn => fn()); drowse()
+}
 
 /** Playing together with another device hooks in here (see link.ts). On its own, this device leads and nobody listens. */
 export const others = {
@@ -54,6 +58,57 @@ let order: Track[] = []      // The queue before shuffling.
 let attempt = 0              // Marks a load as stale once a newer one starts.
 let cold = false             // Restored from last time, not loaded into a player yet.
 let skips = 0
+let nativeHidden = false     // True when Android puts the app off screen while keeping its web view awake.
+const screenListeners = new Set<(visible: boolean) => void>()
+export const isAppHidden = () => (typeof document !== 'undefined' && document.hidden) || nativeHidden
+export function onScreenReturn(fn: () => void) {
+  const wrap = (v: boolean) => { if (v) fn() }
+  screenListeners.add(wrap)
+  return () => { screenListeners.delete(wrap) }
+}
+on('screen', (visible: boolean) => {
+  const was = nativeHidden
+  nativeHidden = !visible
+  if (was && visible) screenListeners.forEach(fn => fn(true))
+})
+
+let retryTimer = 0
+let awaitingPlay = false
+let retryStartAt = 0
+let retried = false
+function clearRetry(resetRetried = false) {
+  clearTimeout(retryTimer)
+  retryTimer = 0
+  awaitingPlay = false
+  if (resetRetried) retried = false
+}
+function confirmPlaying() {
+  if (!awaitingPlay && !retried) return
+  clearRetry(true)
+  announce()
+}
+function armRetry(track: Track, ms = 4500) {
+  clearTimeout(retryTimer)
+  awaitingPlay = true
+  retryStartAt = clock.at
+  const id = track.id
+  retryTimer = window.setTimeout(() => {
+    retryTimer = 0
+    if (!awaitingPlay || current()?.id !== id) return
+    const s = get().status
+    if (s !== 'playing' && s !== 'loading') { awaitingPlay = false; return }
+    if (!retried) {
+      retried = true
+      void begin(clock.at)
+      armRetry(track, 14_000)
+    } else {
+      clearRetry(true)
+      cold = true
+      set({ status: 'paused', slow: false })
+      announce()
+    }
+  }, ms)
+}
 
 const shuffled = <T,>(list: T[]): T[] => {
   const a = [...list]
@@ -103,9 +158,12 @@ async function begin(at = 0) {
   const wanted = current()
   if (!wanted) return
   cold = false
+  clearTimeout(retryTimer)
+  retryTimer = 0
   set({ status: 'loading', ad: false, slow: false })
   tick(at, wanted.duration ?? 0)
   others.acted()
+  announce()
   try {
     let track = here(await resolve(wanted))
     if (mine !== attempt) return
@@ -142,22 +200,46 @@ async function begin(at = 0) {
 }
 
 function skipOver(why: string, advance = true) {
+  clearRetry(true)
   useUI.getState().say(why)
   if (advance && others.leads() && ++skips < 4 && get().index < get().queue.length - 1) { set(s => ({ index: s.index + 1 })); void begin() }
-  else { if (ownPlayer(current())) cold = true; set({ status: 'paused' }) }      // Pressing play then loads it again.
+  else { if (ownPlayer(current())) cold = true; set({ status: 'paused' }); announce() }      // Pressing play then loads it again.
+}
+
+/** Always makes the real player play, whatever status Raag believes. */
+export function play() {
+  if (others.rejoin()) return
+  const s = get(), track = current(s)
+  if (!track) return
+  if (cold || s.status === 'idle') { retried = false; void begin(clock.at); armRetry(track, 14_000); return }
+  set({ status: 'playing' })
+  retried = false
+  armRetry(track)
+  void (ownPlayer(track) ? call('device.play') : ytm('play')).catch(e => useUI.getState().say(e.message))
+  others.acted()
+  announce()
+}
+
+/** Always pauses the real player, whatever status Raag believes. */
+export function pause() {
+  clearRetry(true)
+  const s = get(), track = current(s)
+  if (!track) return
+  const wasPlaying = s.status === 'playing' || s.status === 'loading'
+  set({ status: 'paused', slow: false })
+  void (ownPlayer(track) ? call('device.pause') : ytm('pause')).catch(e => useUI.getState().say(e.message))
+  if (wasPlaying) others.acted()
+  announce()
 }
 
 export function toggle() {
   if (others.rejoin()) return
   const s = get(), track = current(s)
   if (!track) return
-  if (cold || s.status === 'idle') return void begin(clock.at)
+  if (cold || s.status === 'idle') return play()
   const playing = s.status === 'playing' || s.status === 'loading'
-  set({ status: playing ? 'paused' : 'playing' })
-  const verb = playing ? 'pause' : 'play'
-  void (ownPlayer(track) ? call('device.' + verb) : ytm(verb)).catch(e => useUI.getState().say(e.message))
-  others.acted()
-  announce()
+  if (playing) pause()
+  else play()
 }
 
 export async function next(auto = false) {
@@ -283,18 +365,20 @@ function announce() {
   const t = current()
   if (!t) return
   const s = get()
-  void call('nowPlaying', { title: t.title, artist: t.artist, album: t.album ?? '', art: sizedArt(t.art, 512) ?? '', at: clock.at, of: clock.of || t.duration || 0, playing: s.status === 'playing' || s.status === 'loading' }).catch(() => {})
+  void call('nowPlaying', { title: t.title, artist: t.artist, album: t.album ?? '', art: sizedArt(t.art, 512) ?? '', at: clock.at, of: clock.of || t.duration || 0, playing: s.status === 'playing' || s.status === 'loading', loading: awaitingPlay || s.status === 'loading' }).catch(() => {})
 }
 
 /** YouTube Music stopped the song because Raag left the screen. Say so once, when there is someone to read it. */
 let stopped = false, told = false
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden || !stopped) return
+function tellStopped() {
+  if (isAppHidden() || !stopped) return
   stopped = false
   if (told) return
   told = true
   if (!useUI.getState().account.premium) useUI.getState().say('YouTube Music stops in the background without Premium. Free music and songs on this phone keep playing.')
-})
+}
+document.addEventListener('visibilitychange', tellStopped)
+onScreenReturn(tellStopped)
 
 /** Says where the music comes from when that changes, and what to expect of it. */
 let from = ''
@@ -315,12 +399,14 @@ function heard(state: string, ad: boolean) {
   const before = get().status
   // A station that ends has lost its connection.
   if (state === 'ended' && isLive(current())) return void (++skips < 4 ? begin() : skipOver(`“${current()!.title}” stopped. Press play to try again.`, false))
-  if (state === 'ended') { if (!ad) { if (others.leads()) void next(true); else others.ended() } return }
-  if (state === 'paused' && document.hidden && (before === 'playing' || before === 'loading') && !ownPlayer(current())) stopped = true
+  if (state === 'ended') { clearRetry(true); if (!ad) { if (others.leads()) void next(true); else others.ended() } return }
+  const hidden = isAppHidden()
+  if (state === 'paused' && hidden && (before === 'playing' || before === 'loading') && !ownPlayer(current())) stopped = true
   const status = state === 'playing' ? 'playing' : state === 'paused' ? 'paused' : state === 'loading' ? 'loading' : before
-  if (status === 'playing') { skips = 0; sayWhere() }
-  if (status === 'paused' && (before === 'playing' || (before === 'loading' && document.hidden)) && !ad) others.stopped()
+  if (status === 'playing' || ad) { skips = 0; clearRetry(true); if (status === 'playing') sayWhere() }
+  if (status === 'paused' && (before === 'playing' || (before === 'loading' && hidden)) && !ad) { clearRetry(true); others.stopped() }
   if (status !== before || ad !== get().ad) { set({ status, ad }); announce() }
+  else if (status === 'playing') announce()
 }
 
 /** Opens YouTube Music's own page while an ad plays, and comes back when the ad is over. */
@@ -336,12 +422,26 @@ on('ytm.state', e => {
 })
 on('ytm.time', e => { const t = current(); if (t?.videoId === e.videoId && !t?.localId) tick(e.at, e.of) })
 on('ytm.error', e => { if (!cold && current()?.videoId === e.videoId) skipOver(`“${current()!.title}” cannot be played on YouTube Music`) })
+on('ytm.crashed', () => {
+  const t = current()
+  if (!t || ownPlayer(t)) return
+  clearRetry(true)
+  cold = true
+  set({ status: 'paused', ad: false, slow: false })
+  announce()
+})
 on('device.state', e => { if (e.id && e.id === ownPlayer(current()) && !cold) heard(e.state, false) })
 on('device.time', e => { const t = current(); if (e.id && e.id === ownPlayer(t)) tick(e.at, e.of || (isLive(t) ? 0 : t?.duration ?? 0)) })      // A stream may not know its own length.
-on('device.error', e => { const t = current(); if (t?.free && e.id === t.free && !cold) skipOver(`“${t.title}” does not play right now`, !isLive(t)) })
+on('device.error', e => {
+  const t = current()
+  if (!t?.free || e.id !== t.free || cold) return
+  if (get().status === 'paused') { clearRetry(true); cold = true; return }
+  skipOver(`“${t.title}” does not play right now`, !isLive(t))
+})
 on('command', ({ name, at }) => {
-  const s = get().status, playing = s === 'playing' || s === 'loading'
-  if (name === 'toggle' || (name === 'play' && !playing) || (name === 'pause' && playing)) toggle()
+  if (name === 'toggle') toggle()
+  else if (name === 'play') play()
+  else if (name === 'pause') pause()
   else if (name === 'next') void next()
   else if (name === 'previous') previous()
   else if (name === 'seek') seek(at)

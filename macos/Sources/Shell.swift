@@ -45,7 +45,7 @@ final class Shell: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
     }
 
     /// Raag is quitting.
-    func close() { outputs.close(); link.stop() }
+    func close() { nowPlaying.close(); outputs.close(); link.stop() }
 
     func command(_ name: String) { event("command", ["name": name, "at": 0]) }
     func openSettings() { window?.makeKeyAndOrderFront(nil); event("open.settings", true) }

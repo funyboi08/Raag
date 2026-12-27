@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -70,6 +71,16 @@ class ServiceActivity : Activity() {
             settings.setSupportZoom(true); settings.builtInZoomControls = true; settings.displayZoomControls = false
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = r.url.scheme != "https"
+                override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    val page = v as? ServicePage
+                    if (page != null) {
+                        (page.parent as? android.view.ViewGroup)?.removeView(page)
+                        page.end()
+                        if (kept?.second === page) kept = null
+                    }
+                    if (!isFinishing && !isDestroyed) finish()
+                    return true
+                }
             }
             webChromeClient = object : WebChromeClient() {
                 // Paid streams are protected. Allow the protected player and nothing else, such as the camera.

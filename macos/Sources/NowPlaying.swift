@@ -7,6 +7,8 @@ final class NowPlaying {
     var onCommand: ((String, Double) -> Void)?
     private var art = "", artwork: MPMediaItemArtwork?
     private var awake: NSObjectProtocol?
+    private var pausedAwake: NSObjectProtocol?
+    private var pauseTimer: DispatchWorkItem?
 
     init() {
         let c = MPRemoteCommandCenter.shared()
@@ -31,8 +33,30 @@ final class NowPlaying {
         if let artwork { info[MPMediaItemPropertyArtwork] = artwork }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
-        if playing, awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Playing music") }
-        if !playing, let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
+        if playing {
+            pauseTimer?.cancel(); pauseTimer = nil
+            if let p = pausedAwake { ProcessInfo.processInfo.endActivity(p); pausedAwake = nil }
+            if awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Playing music") }
+        } else {
+            if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
+            // Keep a light activity for 30 minutes after a pause so App Nap does not delay media keys or AirPods.
+            if pausedAwake == nil { pausedAwake = ProcessInfo.processInfo.beginActivity(options: [.background], reason: "Paused music") }
+            pauseTimer?.cancel()
+            let end = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    if let p = self?.pausedAwake { ProcessInfo.processInfo.endActivity(p); self?.pausedAwake = nil }
+                    self?.pauseTimer = nil
+                }
+            }
+            pauseTimer = end
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30 * 60, execute: end)
+        }
+    }
+
+    func close() {
+        pauseTimer?.cancel(); pauseTimer = nil
+        if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
+        if let p = pausedAwake { ProcessInfo.processInfo.endActivity(p); pausedAwake = nil }
     }
 
     private func fetch(_ address: String, _ localArt: (String) -> Data?) {

@@ -24,6 +24,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -56,9 +57,28 @@ private const val SIGN_IN = "https://accounts.google.com/ServiceLogin?service=yo
 
 /** Holds the interface and the YouTube Music engine, and carries messages between them. */
 class MainActivity : Activity() {
+    /** Keeps a web view awake in the background while allowed, so timers and media resume without sleeping. */
+    private class AwakeWebView(context: Context) : WebView(context) {
+        var keepAwake = false
+            set(value) {
+                if (field == value) return
+                field = value
+                if (value) {
+                    super.onWindowVisibilityChanged(View.VISIBLE)
+                    onResume()
+                    resumeTimers()
+                } else if (windowVisibility != View.VISIBLE) {
+                    super.onWindowVisibilityChanged(windowVisibility)
+                }
+            }
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(if (keepAwake) View.VISIBLE else visibility)
+        }
+    }
+
     private lateinit var root: FrameLayout
-    private lateinit var ui: WebView
-    private lateinit var engine: WebView
+    private lateinit var ui: AwakeWebView
+    private lateinit var engine: AwakeWebView
     private lateinit var engineBox: LinearLayout
     private lateinit var engineDone: Button
     private lateinit var device: DeviceMusic
@@ -69,6 +89,7 @@ class MainActivity : Activity() {
     private val work = Executors.newFixedThreadPool(3)
     private var toUi: JavaScriptReplyProxy? = null
     private var engineReady = false
+    private var isPremium = false
     private val pending = ArrayDeque<Triple<String, String, String>>()
     private var chooser: ValueCallback<Array<Uri>>? = null
     private var scanFor: String? = null
@@ -85,6 +106,7 @@ class MainActivity : Activity() {
     private var libraryAsk: String? = null
 
     private val onKey: (String, Double) -> Unit = { name, at -> main.post { if (!isDestroyed) command(name, at) } }
+    private val onServiceRunning: (Boolean) -> Unit = { main.post { if (!isDestroyed) updateAwake() } }
 
     // Pull out the headphones and the music stops, whatever is playing it.
     private val unplugged = object : BroadcastReceiver() {
@@ -137,6 +159,8 @@ class MainActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         PlaybackService.onCommand = onKey
+        PlaybackService.onRunningChange = onServiceRunning
+        updateAwake()
         val noisy = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
         val done = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
         if (Build.VERSION.SDK_INT >= 33) { registerReceiver(unplugged, noisy, RECEIVER_NOT_EXPORTED); registerReceiver(downloaded, done, RECEIVER_EXPORTED) }
@@ -199,16 +223,26 @@ class MainActivity : Activity() {
         ServiceActivity.imported?.let { ServiceActivity.imported = null; event("service.import", it) }
     }
 
-    override fun onStart() { super.onStart(); onScreen = true; link.screen(true) }
-    override fun onStop() { super.onStop(); onScreen = false; settle(); link.screen(false) }
+    override fun onStart() { super.onStart(); onScreen = true; event("screen", true); link.screen(true) }
+    override fun onStop() { super.onStop(); onScreen = false; event("screen", false); settle(); link.screen(false) }
 
-    /** Off the screen YouTube Music may stop a song, or refuse to start one. Then the buttons must not claim that it plays. */
-    private fun settle() { main.postDelayed({ if (!onScreen && !isDestroyed) engine.evaluateJavascript("window.__raag && window.__raag.settle()", null) }, 3000) }
+    /** Off the screen YouTube Music may stop a song without Premium. Then the buttons must not claim that it plays. */
+    private fun settle() {
+        if (isPremium) return
+        main.postDelayed({ if (!onScreen && !isDestroyed && !isPremium) engine.evaluateJavascript("window.__raag && window.__raag.settle()", null) }, 3000)
+    }
+
+    /** Keeps Raag's own page awake while the service runs, and YouTube's page only with Premium. */
+    private fun updateAwake() {
+        val active = PlaybackService.isRunning
+        if (::ui.isInitialized) ui.keepAwake = active
+        if (::engine.isInitialized) engine.keepAwake = active && isPremium
+    }
 
     override fun onDestroy() {
         unregisterReceiver(unplugged); unregisterReceiver(downloaded)
         // Android can open a new copy of this screen before it closes the old one. Leave the new one's controls alone.
-        if (PlaybackService.onCommand === onKey) { PlaybackService.onCommand = null; PlaybackService.close(); ServiceActivity.drop(); stopService(Intent(this, PlaybackService::class.java)) }
+        if (PlaybackService.onCommand === onKey) { PlaybackService.onCommand = null; PlaybackService.onRunningChange = null; PlaybackService.close(); ServiceActivity.drop(); stopService(Intent(this, PlaybackService::class.java)) }
         device.release(); outputs.close(); link.stop()
         // A page can still have a message on its way here, so the listeners also check isDestroyed.
         main.removeCallbacksAndMessages(null)
@@ -229,7 +263,7 @@ class MainActivity : Activity() {
     private val fill get() = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun webView() = WebView(this).apply {
+    private fun webView() = AwakeWebView(this).apply {
         overScrollMode = View.OVER_SCROLL_NEVER
         isVerticalScrollBarEnabled = false
         settings.javaScriptEnabled = true
@@ -239,27 +273,62 @@ class MainActivity : Activity() {
         settings.allowContentAccess = false
     }
 
-    private fun makeEngine() {
-        engine = webView()
-        CookieManager.getInstance().setAcceptThirdPartyCookies(engine, true)
+    private fun buildEngineView(): AwakeWebView {
+        val v = webView()
+        CookieManager.getInstance().setAcceptThirdPartyCookies(v, true)
         // Only YouTube Music's own page can reach this listener.
-        WebViewCompat.addWebMessageListener(engine, "raagEngine", setOf("https://music.youtube.com")) { _, message, _, isMain, _ ->
+        WebViewCompat.addWebMessageListener(v, "raagEngine", setOf("https://music.youtube.com")) { _, message, _, isMain, _ ->
             val text = message.data ?: return@addWebMessageListener
-            if (!isMain || isDestroyed) return@addWebMessageListener
-            if (text.startsWith("{\"type\":\"ready\"")) { engineReady = true; while (pending.isNotEmpty()) pending.removeFirst().let { dispatch(it.first, it.second, it.third) } }
+            if (!isMain || isDestroyed || v !== engine) return@addWebMessageListener
+            if (text.startsWith("{\"type\":\"ready\"")) {
+                engineReady = true
+                runCatching { isPremium = JSONObject(text).optBoolean("premium", false) }
+                updateAwake()
+                while (pending.isNotEmpty()) pending.removeFirst().let { dispatch(it.first, it.second, it.third) }
+            } else if (text.contains("\"premium\":")) {
+                runCatching {
+                    val m = JSONObject(text)
+                    if (m.optString("type") == "reply" && m.optBoolean("ok")) {
+                        val r = m.optJSONObject("result")
+                        if (r != null && r.has("premium")) { isPremium = r.optBoolean("premium", false); updateAwake() }
+                    }
+                }
+            }
             deliver("{\"type\":\"engine\",\"data\":$text}")
         }
-        WebViewCompat.addDocumentStartJavaScript(engine, asset("inject/engine.js"), setOf("https://music.youtube.com"))
-        engine.webChromeClient = WebChromeClient()
-        engine.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = r.url.scheme != "https"   // No jumping out to other apps.
-            override fun onPageStarted(v: WebView, url: String, icon: android.graphics.Bitmap?) { engineReady = false }
-            override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
-                if (!r.isForMainFrame) return
+        WebViewCompat.addDocumentStartJavaScript(v, asset("inject/engine.js"), setOf("https://music.youtube.com"))
+        v.webChromeClient = WebChromeClient()
+        v.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, r: WebResourceRequest) = r.url.scheme != "https"   // No jumping out to other apps.
+            override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) { if (view === engine) engineReady = false }
+            override fun onReceivedError(view: WebView, r: WebResourceRequest, e: WebResourceError) {
+                if (!r.isForMainFrame || view !== engine) return
                 while (pending.isNotEmpty()) fail(pending.removeFirst().first, "Could not reach YouTube Music. Check your connection.")
                 main.postDelayed({ if (!engineReady && !isDestroyed) engine.loadUrl(HOME) }, 8000)
             }
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (isDestroyed || view !== engine) return true
+                engineReady = false
+                isPremium = false
+                updateAwake()
+                while (pending.isNotEmpty()) fail(pending.removeFirst().first, "YouTube Music restarted. Press play to continue.")
+                val wasTop = engineOnTop()
+                engineBox.removeView(engine)
+                runCatching { engine.destroy() }
+                engine = buildEngineView()
+                engineBox.addView(engine, LinearLayout.LayoutParams(-1, 0, 1f))
+                if (!wasTop) coverEngine(true)
+                updateAwake()
+                engine.loadUrl(HOME)
+                event("ytm.crashed", true)
+                return true
+            }
         }
+        return v
+    }
+
+    private fun makeEngine() {
+        engine = buildEngineView()
         engineDone = Button(this).apply { text = "Done"; isAllCaps = false; textSize = 16f; setPadding(48, 0, 48, 0); setOnClickListener { hideEngine() } }
         val bar = FrameLayout(this).apply { addView(engineDone, FrameLayout.LayoutParams(-2, (40 * resources.displayMetrics.density).toInt(), Gravity.END or Gravity.CENTER_VERTICAL)); setPadding(24, 16, 24, 16) }
         engineBox = LinearLayout(this).apply {
@@ -271,33 +340,55 @@ class MainActivity : Activity() {
         coverEngine(true)
     }
 
-    private fun makeInterface() {
-        ui = webView()
+    private fun buildUiView(initial: Boolean): AwakeWebView {
+        val v = webView()
         // Android draws every web view of an app in one process, so the interface would have to wait for YouTube Music's
         // page, which is busy for up to half a second at a time. A profile of its own gives it a process of its own.
         ownProcess = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
-        if (ownProcess) { ProfileStore.getInstance().getOrCreateProfile("interface"); WebViewCompat.setProfile(ui, "interface"); moveLibrary() }
-        WebViewCompat.addDocumentStartJavaScript(ui, "window.raagDark=${deviceDark()}", setOf(APP))
-        ui.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? = loader.shouldInterceptRequest(r.url)?.apply {
+        if (ownProcess) { ProfileStore.getInstance().getOrCreateProfile("interface"); WebViewCompat.setProfile(v, "interface"); if (initial) moveLibrary() }
+        WebViewCompat.addDocumentStartJavaScript(v, "window.raagDark=${deviceDark()}", setOf(APP))
+        v.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, r: WebResourceRequest): WebResourceResponse? = loader.shouldInterceptRequest(r.url)?.apply {
                 responseHeaders = (responseHeaders ?: emptyMap()) + mapOf("Content-Security-Policy" to "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self' https://api.audius.co https://archive.org")
             }
-            override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = !r.url.toString().startsWith("$APP/")
-            override fun onPageFinished(v: WebView, url: String) = sendInsets()
+            override fun shouldOverrideUrlLoading(view: WebView, r: WebResourceRequest) = !r.url.toString().startsWith("$APP/")
+            override fun onPageFinished(view: WebView, url: String) { sendInsets(); if (!onScreen) event("screen", false) }
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                if (isDestroyed || view !== ui) return true
+                val wasEngineOnTop = engineOnTop()
+                toUi = null
+                root.removeView(ui)
+                runCatching { ui.destroy() }
+                device.pause()
+                if (engineReady) engine.evaluateJavascript("window.__raag && window.__raag.dispatch('crash','pause','{}')", null)
+                PlaybackService.setPaused(this@MainActivity)
+                ui = buildUiView(false)
+                ui.setBackgroundColor(getColor(if (startDark()) R.color.dark_back else R.color.light_back))
+                root.addView(ui, fill)
+                if (wasEngineOnTop) engineBox.bringToFront()
+                updateAwake()
+                ui.loadUrl("$APP/assets/index.html")
+                return true
+            }
         }
-        ui.webChromeClient = object : WebChromeClient() {
-            override fun onShowFileChooser(v: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
+        v.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(view: WebView, cb: ValueCallback<Array<Uri>>, p: FileChooserParams): Boolean {
                 chooser?.onReceiveValue(null); chooser = cb
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1)
                 return true
             }
         }
-        WebViewCompat.addWebMessageListener(ui, "raagNative", setOf(APP)) { _, message, _, isMain, reply ->
-            if (!isMain || isDestroyed) return@addWebMessageListener
+        WebViewCompat.addWebMessageListener(v, "raagNative", setOf(APP)) { _, message, _, isMain, reply ->
+            if (!isMain || isDestroyed || v !== ui) return@addWebMessageListener
             toUi = reply
             val m = JSONObject(message.data ?: return@addWebMessageListener)
             handle(m.getString("id"), m.getString("method"), m.optJSONObject("params") ?: JSONObject())
         }
+        return v
+    }
+
+    private fun makeInterface() {
+        ui = buildUiView(true)
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         root.addView(ui, fill)
     }
@@ -374,7 +465,7 @@ class MainActivity : Activity() {
     private fun dispatch(id: String, method: String, params: String) =
         engine.evaluateJavascript("window.__raag ? (window.__raag.dispatch(${JSONObject.quote(id)},${JSONObject.quote(method)},${JSONObject.quote(params)}),1) : 0") {
             if (it != "1") fail(id, "YouTube Music is not open. Check your connection and try again.")
-            else if (!onScreen && (method == "load" || method == "play")) settle()
+            else if (!onScreen && !isPremium && (method == "load" || method == "play")) settle()
         }
 
     private fun handle(id: String, method: String, p: JSONObject) {
@@ -385,9 +476,11 @@ class MainActivity : Activity() {
             }
             "ytm.show" -> { showEngine(p.optBoolean("signIn")); reply(id) }
             "ytm.hide" -> { if (engineOnTop()) hideEngine(); reply(id) }
-            "ytm.reload" -> { engineReady = false; engine.loadUrl(HOME); reply(id) }
+            "ytm.reload" -> { engineReady = false; isPremium = false; updateAwake(); engine.loadUrl(HOME); reply(id) }
             "ytm.signOut" -> {
                 engineReady = false
+                isPremium = false
+                updateAwake()
                 // Clears Google and YouTube only, so other services stay signed in.
                 val jar = CookieManager.getInstance()
                 for (site in listOf("https://music.youtube.com", "https://www.youtube.com", "https://accounts.google.com", "https://www.google.com")) {

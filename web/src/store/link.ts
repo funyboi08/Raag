@@ -4,7 +4,7 @@ import { load, save } from '../lib/db'
 import { isLive } from '../lib/free'
 import { newer, nowAt, packed, unpacked, type Shared } from '../lib/together'
 import type { Track } from '../lib/types'
-import { adopt, clock, current, next, others, ownPlayer, songKey, toggle, usePlayer } from './player'
+import { adopt, clock, current, isAppHidden, next, onScreenReturn, others, ownPlayer, songKey, toggle, usePlayer } from './player'
 import { useSettings } from './settings'
 import { useUI } from './ui'
 
@@ -217,7 +217,7 @@ usePlayer.subscribe((s, was) => {
 })
 others.stopped = () => {
   if (!partners().length) return
-  const { signedIn, premium } = useUI.getState().account, away = platform === 'android' && document.hidden && !(signedIn && premium)
+  const { signedIn, premium } = useUI.getState().account, away = platform === 'android' && isAppHidden() && !(signedIn && premium)
   // Never start it again by itself while it may be YouTube that stopped it: how many devices may play is its decision.
   set({ held: away ? AWAY : HELD })
   useUI.getState().say(away ? AWAY : HELD)
@@ -231,7 +231,8 @@ others.rejoin = () => {
   if (!leading()) level(shared.at, shared.when)
   return true
 }
-if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden && get().held === AWAY) others.rejoin() })
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!isAppHidden() && get().held === AWAY) others.rejoin() })
+onScreenReturn(() => { if (get().held === AWAY) others.rejoin() })
 /** The song is over here, and the leading device starts the next one. If it does not, carry on alone. */
 let waiting = 0
 others.ended = () => { const rev = shared.rev; clearTimeout(waiting); waiting = window.setTimeout(() => { if (shared.rev === rev) void next(true) }, 5000) }
