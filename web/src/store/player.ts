@@ -74,17 +74,30 @@ on('screen', (visible: boolean) => {
 
 let retryTimer = 0
 let awaitingPlay = false
+let playerLoading = false
 let retryStartAt = 0
 let retried = false
+let loading = false          // True while begin() is awaiting resolve or player load.
 function clearRetry(resetRetried = false) {
   clearTimeout(retryTimer)
   retryTimer = 0
   awaitingPlay = false
+  playerLoading = false
   if (resetRetried) retried = false
 }
 function confirmPlaying() {
   if (!awaitingPlay && !retried) return
   clearRetry(true)
+  announce()
+}
+function giveUp() {
+  clearRetry(true)
+  attempt++
+  loading = false
+  cold = true
+  set({ status: 'paused', ad: false, slow: false })
+  const now = current()
+  if (now) void (ownPlayer(now) ? call('device.pause') : ytm('pause')).catch(() => {})
   announce()
 }
 function armRetry(track: Track, ms = 4500) {
@@ -95,17 +108,16 @@ function armRetry(track: Track, ms = 4500) {
   retryTimer = window.setTimeout(() => {
     retryTimer = 0
     if (!awaitingPlay || current()?.id !== id) return
-    const s = get().status
-    if (s !== 'playing' && s !== 'loading') { awaitingPlay = false; return }
+    const s = get()
+    if (s.ad) { clearRetry(true); return }
+    if (s.status !== 'playing' && s.status !== 'loading') { clearRetry(false); return }
     if (!retried) {
       retried = true
-      void begin(clock.at)
-      armRetry(track, 14_000)
+      playerLoading = false
+      void begin(clock.at, true)
+      armRetry(track, 20_000)
     } else {
-      clearRetry(true)
-      cold = true
-      set({ status: 'paused', slow: false })
-      announce()
+      giveUp()
     }
   }, ms)
 }
@@ -153,13 +165,14 @@ function here(t: Track): Track {
   return id === t.localId ? t : { ...t, localId: id }
 }
 
-async function begin(at = 0) {
+async function begin(at = 0, retrying = false) {
   const mine = ++attempt
   const wanted = current()
   if (!wanted) return
   cold = false
-  clearTimeout(retryTimer)
-  retryTimer = 0
+  loading = true
+  if (!retrying) clearRetry(true)
+  else { clearTimeout(retryTimer); retryTimer = 0 }
   set({ status: 'loading', ad: false, slow: false })
   tick(at, wanted.duration ?? 0)
   others.acted()
@@ -186,7 +199,11 @@ async function begin(at = 0) {
       void call('device.pause').catch(() => {})
       await ytm('load', { videoId: track.videoId, at, quality: quality() })
     } else return skipOver(`No match for “${track.title}”`)
-    if (mine !== attempt) return
+    if (mine !== attempt) {
+      if (get().status === 'paused') void (ownPlayer(track) ? call('device.pause') : ytm('pause')).catch(() => {})
+      return
+    }
+    loading = false
     useLibrary.getState().played(track)
     announce()
     const following = get().queue[get().index + 1]
@@ -195,12 +212,13 @@ async function begin(at = 0) {
       set(s => ({ queue: s.queue.map(t => (t === following ? found : t)) }))
     }
   } catch (e) {
-    if (mine === attempt) skipOver((e as Error).message, false)
+    if (mine === attempt) { loading = false; skipOver((e as Error).message, false) }
   }
 }
 
 function skipOver(why: string, advance = true) {
   clearRetry(true)
+  loading = false
   useUI.getState().say(why)
   if (advance && others.leads() && ++skips < 4 && get().index < get().queue.length - 1) { set(s => ({ index: s.index + 1 })); void begin() }
   else { if (ownPlayer(current())) cold = true; set({ status: 'paused' }); announce() }      // Pressing play then loads it again.
@@ -211,10 +229,20 @@ export function play() {
   if (others.rejoin()) return
   const s = get(), track = current(s)
   if (!track) return
-  if (cold || s.status === 'idle') { retried = false; void begin(clock.at); armRetry(track, 14_000); return }
+  if (s.ad && !ownPlayer(track)) {
+    clearRetry(true)
+    const wasPlaying = s.status === 'playing'
+    if (!wasPlaying) set({ status: 'playing' })
+    void ytm('play').catch(e => useUI.getState().say(e.message))
+    if (!wasPlaying) others.acted()
+    announce()
+    return
+  }
+  if (cold || s.status === 'idle') { retried = true; playerLoading = false; void begin(clock.at, true); armRetry(track, 20_000); return }
+  const alreadyLoading = s.status === 'loading' && playerLoading
   set({ status: 'playing' })
   retried = false
-  armRetry(track)
+  armRetry(track, alreadyLoading ? 20_000 : 4500)
   void (ownPlayer(track) ? call('device.play') : ytm('play')).catch(e => useUI.getState().say(e.message))
   others.acted()
   announce()
@@ -223,6 +251,10 @@ export function play() {
 /** Always pauses the real player, whatever status Raag believes. */
 export function pause() {
   clearRetry(true)
+  const wasLoading = loading
+  attempt++
+  loading = false
+  if (wasLoading) cold = true
   const s = get(), track = current(s)
   if (!track) return
   const wasPlaying = s.status === 'playing' || s.status === 'loading'
@@ -397,12 +429,24 @@ useUI.subscribe((s, b) => { if (s.account.ready && !b.account.ready && get().sta
 
 function heard(state: string, ad: boolean) {
   const before = get().status
+  // Audio focus is held by a phone call or alarm: stay paused without reloading or giving up until focus returns.
+  if (state === 'waiting') {
+    clearRetry(true)
+    if (before !== 'paused' || get().slow) set({ status: 'paused', slow: false })
+    announce()
+    return
+  }
   // A station that ends has lost its connection.
   if (state === 'ended' && isLive(current())) return void (++skips < 4 ? begin() : skipOver(`“${current()!.title}” stopped. Press play to try again.`, false))
   if (state === 'ended') { clearRetry(true); if (!ad) { if (others.leads()) void next(true); else others.ended() } return }
   const hidden = isAppHidden()
   if (state === 'paused' && hidden && (before === 'playing' || before === 'loading') && !ownPlayer(current())) stopped = true
   const status = state === 'playing' ? 'playing' : state === 'paused' ? 'paused' : state === 'loading' ? 'loading' : before
+  if (status === 'loading' && awaitingPlay && !playerLoading) {
+    playerLoading = true
+    const t = current()
+    if (t) armRetry(t, 20_000)
+  }
   if (status === 'playing' || ad) { skips = 0; clearRetry(true); if (status === 'playing') sayWhere() }
   if (status === 'paused' && (before === 'playing' || (before === 'loading' && hidden)) && !ad) { clearRetry(true); others.stopped() }
   if (status !== before || ad !== get().ad) { set({ status, ad }); announce() }

@@ -74,6 +74,7 @@ let going = false
 let volume = 100
 let ticking = 0
 let last = ''
+let op = 0
 /** Playing together with another device: where the song was, and when, by this device's clock. */
 let pace: { id: string; at: number; when: number } | null = null
 /** What a jump costs on this device. Learnt from how late the last one came out. */
@@ -229,7 +230,9 @@ const methods: Record<string, (p: any) => any> = {
   },
   /** `quality` uses the player's own options. Its "high" gives an account without Premium a lesser stream than usual, so it is only asked for when the best one is there. */
   async load({ videoId, at = 0, play = true, quality = 'auto' }) {
+    const my = ++op
     const p = await hook()
+    if (my !== op) return
     wanted = videoId
     from = at
     going = play
@@ -260,8 +263,8 @@ const methods: Record<string, (p: any) => any> = {
     const f = itag && p.getPlayerResponse?.()?.streamingData?.adaptiveFormats?.find((x: any) => String(x.itag) === itag)
     return f ? { codec: /opus/.test(f.mimeType) ? 'Opus' : 'AAC', kbps: Math.round((f.averageBitrate ?? f.bitrate) / 1000) } : null
   },
-  play: async () => { going = true; (await hook()).playVideo() },
-  pause: async () => { going = false; (await hook()).pauseVideo() },
+  play: async () => { const my = ++op; going = true; const p = await hook(); if (my === op) p.playVideo() },
+  pause: async () => { const my = ++op; going = false; const p = await hook(); if (my === op) p.pauseVideo() },
   seek: async ({ at }) => { from = at; (await hook()).seekTo(at, true) },
   async volume({ value }) {
     volume = Math.round(value * 100)

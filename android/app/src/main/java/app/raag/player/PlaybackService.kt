@@ -205,8 +205,9 @@ class PlaybackService : Service() {
             if (running == null) { if (playing) runCatching { app.startForegroundService(Intent(app, PlaybackService::class.java)) } }
             else running?.let { r ->
                 if (playing) {
-                    runCatching { r.startForeground(1, notification(r), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }
-                    if (!foreground) { foreground = true; onRunningChange?.invoke(true) }
+                    val ok = runCatching { r.startForeground(1, notification(r), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }.isSuccess
+                    if (ok && !foreground) { foreground = true; onRunningChange?.invoke(true) }
+                    if (!ok) post(r)
                 } else post(r)
                 r.rest()
             }

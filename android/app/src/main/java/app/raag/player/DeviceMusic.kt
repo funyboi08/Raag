@@ -40,13 +40,13 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
     private val sound = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
     private val audio = context.getSystemService(AudioManager::class.java)
     private var interrupted = false      // Paused by a call or an alarm, or waiting for focus to return.
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(sound).setAcceptsDelayedFocusGain(true).setOnAudioFocusChangeListener {
+    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(sound).setAcceptsDelayedFocusGain(true).setOnAudioFocusChangeListener({
         when (it) {
             AudioManager.AUDIOFOCUS_LOSS -> { pause(); interrupted = false }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (player?.isPlaying == true) { pause(); interrupted = true }
-            AudioManager.AUDIOFOCUS_GAIN -> if (interrupted) play()
+            AudioManager.AUDIOFOCUS_GAIN -> if (interrupted) { PlaybackService.stayAwake(context); play(hasFocus = true) }
         }
-    }.build()
+    }, main).build()
     private val ticker = object : Runnable {
         override fun run() {
             val p = player ?: return
@@ -104,15 +104,18 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
             }
             p.setOnCompletionListener { PlaybackService.stayAwake(context); state("ended") }
             p.setOnErrorListener { _, _, _ ->
-                val wasWanted = wanted
-                ready = false; preparing = false; wanted = false
+                val waiting = interrupted
+                val wasWanted = wanted && !waiting
+                ready = false; preparing = false
+                if (!waiting) wanted = false
                 main.removeCallbacks(ticker)
                 slow?.close(); slow = null
                 runCatching { p.release() }
                 if (player === p) player = null
                 if (wifi.isHeld) wifi.release()
-                // A dropped connection while paused must not skip to the next song; the next play() loads it again.
-                if (wasWanted && web) emit("device.error", JSONObject().put("id", id)) else state("paused")
+                // A dropped connection while paused or waiting on a call must not skip; the next play() loads it again.
+                if (wasWanted && web) emit("device.error", JSONObject().put("id", id))
+                else state(if (waiting) "waiting" else "paused")
                 true
             }
             if (web) {
@@ -128,7 +131,7 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
         } catch (e: Exception) { preparing = false; p.release(); false }
     }
 
-    fun play() {
+    fun play(hasFocus: Boolean = false) {
         interrupted = false; wanted = true
         if (preparing) return state("loading")
         if (!ready || player == null) {
@@ -138,14 +141,15 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
             return
         }
         val p = player ?: return
-        when (audio.requestAudioFocus(focus)) {
+        val grant = if (hasFocus) AudioManager.AUDIOFOCUS_REQUEST_GRANTED else audio.requestAudioFocus(focus)
+        when (grant) {
             AudioManager.AUDIOFOCUS_REQUEST_GRANTED -> {
                 if (web) wifi.acquire()      // The connection has to stay up while the screen is off.
                 p.start(); state("playing")
             }
             AudioManager.AUDIOFOCUS_REQUEST_DELAYED -> {
                 interrupted = true
-                state("loading")
+                state("waiting")
             }
             else -> {
                 interrupted = true
