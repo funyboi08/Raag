@@ -14,9 +14,9 @@ final class DeviceMusic {
     private var songs: [String: Song] = [:]
     private let player = AVPlayer()
     private var playing = ""
-    private var web = false, failure: NSKeyValueObservation?, buffer: NSKeyValueObservation?, slow: WebSource?
+    private var web = false, failure: NSKeyValueObservation?, buffer: NSKeyValueObservation?, slow: WebSource?, enough = 8.0, ahead: (id: String, source: WebSource)?
     private var observers: [Any] = []
-    private let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Raag", isDirectory: true)
+    private let home = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(Kept.folder, isDirectory: true)
     private var index: URL { home.appendingPathComponent("device.json") }
     private var covers: URL { home.appendingPathComponent("covers", isDirectory: true) }
 
@@ -163,22 +163,33 @@ final class DeviceMusic {
         return try? Data(contentsOf: covers.appendingPathComponent(s.id))
     }
 
-    /// Plays a file of yours, or free music from its address on the web.
-    func load(_ id: String, at: Double, from address: String? = nil) -> Bool {
+    /// Plays a file of yours, or free music: from the copy on this Mac if it was saved, or else from its address on the web.
+    func load(_ id: String, at: Double, from address: String? = nil, plain: Bool = false) -> Bool {
         failure = nil; buffer = nil
         slow?.close(); slow = nil
         web = address != nil
         if let address {
             guard let url = URL(string: address), url.scheme == "https" else { return false }
-            if WebSource.suits(url) { slow = WebSource(url) }
-            let item = slow?.item() ?? AVPlayerItem(url: url)
+            let copy = Kept.song(id)
+            if copy == nil, !plain, WebSource.suits(url) {
+                if ahead?.id == id { slow = ahead?.source; ahead = nil } else { slow = source(id, url) }
+            }
+            let item = copy.map { AVPlayerItem(url: $0) } ?? slow?.item() ?? AVPlayerItem(url: url)
+            enough = url.host == "archive.org" ? 8 : 2
             playing = id
             failure = item.observe(\.status) { [weak self] item, _ in
                 let failed = item.status == .failed
                 guard failed || item.status == .readyToPlay else { return }
                 Task { @MainActor in
                     guard let self, self.playing == id else { return }
-                    if failed { self.onEvent?("device.error", ["id": id]) }
+                    if failed {
+                        let now = self.player.currentTime().seconds, from = now.isFinite && now > 0 ? now : at
+                        // A saved copy that does not play is worth less than none. Get the song from the web again.
+                        if let copy { try? FileManager.default.removeItem(at: copy); self.onEvent?("song.lost", ["id": id]); _ = self.load(id, at: from, from: address) }
+                        // A site that does not send pieces still plays the ordinary way.
+                        else if self.slow != nil, url.host != "archive.org" { _ = self.load(id, at: from, from: address, plain: true) }
+                        else { self.onEvent?("device.error", ["id": id]) }
+                    }
                     else if self.slow != nil { self.startWhenAhead(id) }
                     // Start with what is here. macOS would first wait until a slow server can keep up to the end.
                     else if self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate { self.player.playImmediately(atRate: 1) }
@@ -197,12 +208,28 @@ final class DeviceMusic {
         player.play()
         return true
     }
+    private func source(_ id: String, _ url: URL) -> WebSource {
+        WebSource(url, part: Kept.part(id)) { [weak self] part in
+            if Kept.finish(id, part) { Task { @MainActor in self?.onEvent?("song.kept", ["id": id]) } }
+        }
+    }
+    /// Has the start of the next free song here, so moving on to it is quick.
+    func prepare(_ id: String, from address: String) {
+        guard id != playing, ahead?.id != id else { return }
+        ahead?.source.close(); ahead = nil
+        guard Kept.song(id) == nil, let url = URL(string: address), WebSource.suits(url) else { return }
+        let s = source(id, url)
+        s.begin(); ahead = (id, s)
+    }
+    /// Keeps the song that is playing on this Mac. False when the disk is too full.
+    func keep(_ id: String, extra: Bool) -> Bool { Kept.song(id) != nil || id != playing || slow?.keep(extra: extra) ?? true }
+
     /// With a slow server, the music starts, or goes on after a wait, once a few seconds of it are here.
     private func startWhenAhead(_ id: String) {
         guard playing == id, slow != nil, player.timeControlStatus == .waitingToPlayAtSpecifiedRate, let item = player.currentItem, item.status == .readyToPlay else { return }
         let now = item.currentTime().seconds
         guard let end = item.loadedTimeRanges.map(\.timeRangeValue).first(where: { $0.start.seconds <= now + 0.5 && $0.end.seconds > now })?.end.seconds else { return }
-        if end - now >= 8 || end >= item.duration.seconds - 1 { player.playImmediately(atRate: 1) }
+        if end - now >= enough || end >= item.duration.seconds - 1 { player.playImmediately(atRate: 1) }
     }
     func play() { player.play() }
     func pause() { player.pause() }

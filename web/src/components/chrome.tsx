@@ -4,6 +4,7 @@ import { platform, ytm } from '../lib/bridge'
 import { isLive, sourceOf } from '../lib/free'
 import { clockText, plural } from '../lib/text'
 import { artTint } from '../lib/art'
+import { drawn } from '../lib/cover'
 import { draggable, heading, phone, Slide, stretch } from '../lib/motion'
 import { useLibrary } from '../store/library'
 import { clock, cycleRepeat, dropFromQueue, jump, next, onTick, previous, seek, setVolume, showAd, toggle, toggleShuffle, useCurrent, usePlayer } from '../store/player'
@@ -56,7 +57,7 @@ export function SideBar() {
 function useTint() {
   const track = useCurrent()
   const [tint, setTint] = useState('72 66 92')
-  useEffect(() => { let live = true; if (track) void artTint(track.art, track.title).then(t => { if (live) setTint(t) }); return () => { live = false } }, [track?.art, track?.title])
+  useEffect(() => { let live = true; if (track) void artTint(track.art, track.title, drawn).then(t => { if (live) setTint(t) }); return () => { live = false } }, [track?.art, track?.title])
   return tint
 }
 

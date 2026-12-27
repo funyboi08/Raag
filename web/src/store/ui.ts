@@ -6,7 +6,7 @@ export type Route =
   | { name: Tab }
   | { name: 'collection'; id: string; kind: CardKind; title: string; art?: string; params?: string }
   | { name: 'playlist'; id: string }
-  | { name: 'liked' } | { name: 'device' } | { name: 'accounts' } | { name: 'settings' } | { name: 'downloads' }
+  | { name: 'liked' } | { name: 'device' } | { name: 'offline' } | { name: 'accounts' } | { name: 'settings' } | { name: 'downloads' }
   | { name: 'mood'; mood: Mood } | { name: 'day' } | { name: 'free' } | { name: 'raag'; raag: string }
 
 export type Sheet =
@@ -69,7 +69,7 @@ export const useUI = create<UI>((set, get) => ({
     if (card.id.startsWith('raag:of:')) get().go({ name: 'raag', raag: card.id.slice(8) })
     else if (card.id.startsWith('raag:')) {
       const id = card.id.slice(5)
-      get().go(id === 'liked' || id === 'device' || id === 'downloads' ? { name: id } : { name: 'playlist', id })
+      get().go(id === 'liked' || id === 'device' || id === 'downloads' || id === 'offline' ? { name: id } : { name: 'playlist', id })
     } else get().go({ name: 'collection', id: card.id, kind: card.kind, title: card.title, art: card.art, params: card.params })
   },
   set,

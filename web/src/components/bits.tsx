@@ -1,5 +1,8 @@
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react'
 import { pigment, sizedArt } from '../lib/art'
+import { drawn } from '../lib/cover'
+import { useAway } from '../lib/online'
+import { pages, shorter } from '../lib/pages'
 import { saving } from '../store/settings'
 import { Icon } from './Icon'
 
@@ -7,7 +10,7 @@ export const cx = (...names: (string | false | undefined | null)[]) => names.fil
 
 export const Art = memo(function Art({ url, seed, px, className, eager, icon }: { url?: string; seed: string; px: number; className?: string; eager?: boolean; icon?: string }) {
   const [ok, setOk] = useState<string>(), [bad, setBad] = useState<string>()      // The address that loaded or failed.
-  const src = sizedArt(url, Math.round(px * (saving() ? 1 : Math.min(2, window.devicePixelRatio || 1))))
+  const src = drawn(sizedArt(url, Math.round(px * (saving() ? 1 : Math.min(2, window.devicePixelRatio || 1)))))
   if (icon) return <span className={cx('art art-icon', className)}><Icon name={icon} /></span>
   return (
     <span className={cx('art', className)} data-p={pigment(seed)}>
@@ -48,33 +51,93 @@ export function Skeleton({ rows = 6, tiles }: { rows?: number; tiles?: boolean }
 }
 
 /** Liked songs and device songs have no cover of their own. */
-export const placeIcon = (id: string) => (id === 'raag:liked' ? 'heartOn' : id === 'raag:device' ? 'device' : id === 'raag:downloads' ? 'download' : undefined)
+export const placeIcon = (id: string) => (id === 'raag:liked' ? 'heartOn' : id === 'raag:device' ? 'device' : id === 'raag:downloads' ? 'download' : id === 'raag:offline' ? 'check' : undefined)
 
-/** Loads something once per key, with a retry. Keeps the last answer for each key while the app is open. */
-const cache = new Map<string, unknown>()
+/* Answers by key. `old` marks the ones that were saved before this launch and wait for a new answer. */
+const cache = new Map<string, unknown>(), old = new Set<string>(), asking = new Map<string, Promise<void>>()
+const long = new Map<string, number>(), written = new Set<string>()      // How many songs the saved copy has, when that is more than the first part.
+const eyes = new Map<string, Set<() => void>>()
+const tell = (key: string) => eyes.get(key)?.forEach(fn => fn())
 let age = 0
 const watching = new Set<() => void>()
 const watchAge = (fn: () => void) => { watching.add(fn); return () => { watching.delete(fn) } }
-export function useRemote<T>(key: string | null, fetcher: () => Promise<T>) {
+const AWAY = 'No internet connection. This loads when you are back online.'
+
+/** A new answer could move the page under someone's finger, so it waits until the top of the page shows. */
+function atTop(fn: () => void) {
+  const view = document.getElementById('scroller')
+  if (!view || view.scrollTop < 40) return fn()
+  const look = () => { if (view.scrollTop < 40) { view.removeEventListener('scroll', look); fn() } }
+  view.addEventListener('scroll', look, { passive: true })
+}
+
+function keepPage(key: string, v: any) {
+  if (v?.next && v.tracks?.length < (long.get(key) ?? 0)) return
+  written.add(key)
+  void pages.write(key, v)
+}
+
+function ask(key: string, fetcher: () => Promise<unknown>, keep: boolean): Promise<void> {
+  const same = asking.get(key)
+  if (same) return same
+  const born = age
+  const p = fetcher().then(v => {
+    if (born !== age) return
+    const had = cache.get(key) as any
+    const put = () => { if (born !== age) return; old.delete(key); if (had === undefined || JSON.stringify(had) !== JSON.stringify(v)) cache.set(key, v); tell(key) }
+    if (had === undefined) put(); else atTop(put)
+    if (shorter(v, had)) long.set(key, had.tracks.length)
+    if (keep) keepPage(key, v)
+  }).finally(() => { if (asking.get(key) === p) asking.delete(key) })
+  asking.set(key, p)
+  return p
+}
+
+/**
+ * Loads something once per key while the app is open, with a retry. A copy saved earlier shows at once, and the new answer
+ * takes its place. `keep` says whether to save the new answer for the next launch.
+ */
+export function useRemote<T>(key: string | null, fetcher: () => Promise<T>, keep = true) {
   const [, redraw] = useState(0)
   const [error, setError] = useState<string>()
   const [round, setRound] = useState(0)
-  const now = useSyncExternalStore(watchAge, () => age)
+  const now = useSyncExternalStore(watchAge, () => age), gone = useAway(s => s.away)
   const latest = useRef(fetcher)
   latest.current = fetcher
   useEffect(() => {
-    if (!key || cache.has(key)) return
+    if (!key) return
+    const see = () => redraw(n => n + 1), all = eyes.get(key) ?? new Set()
+    eyes.set(key, all.add(see))
+    return () => { all.delete(see) }
+  }, [key])
+  useEffect(() => {
+    if (!key || (cache.has(key) && !old.has(key))) return
     let live = true
     setError(undefined)
-    latest.current().then(v => { cache.set(key, v); if (live) redraw(n => n + 1) }, e => { if (live) setError(e.message) })
+    const load = () => void ask(key, () => latest.current(), keep).catch(e => { if (live) setError(e.message) })
+    // Data saver uses a copy from today as it is, so that has to be looked up first.
+    const first = !gone && !saving()
+    if (first) load()
+    if (cache.has(key)) { if (!first && !gone) load(); return () => { live = false } }
+    void pages.read(key).then(saved => {
+      if (now !== age) return
+      const recent = !!saved && Date.now() - saved.at < 86_400_000
+      if (saved && !cache.has(key)) { cache.set(key, saved.value); if (first || gone || !recent) old.add(key); tell(key) }
+      if (gone) { if (!saved && live) setError(AWAY) } else if (!first && !recent) load()
+    })
     return () => { live = false }
-  }, [key, round, now])
+  }, [key, round, now, gone])
+  useEffect(() => { if (key && keep && cache.has(key) && !old.has(key) && !written.has(key)) keepPage(key, cache.get(key)) }, [key, keep])
+  const data = key ? (cache.get(key) as T | undefined) : undefined
   return {
-    data: key ? (cache.get(key) as T | undefined) : undefined,
-    error,
+    data,
+    error: data === undefined ? error : undefined,
+    /** False while this is a saved copy. More of the list can only be asked for once it is not. */
+    fresh: !!key && !old.has(key),
     retry: () => setRound(n => n + 1),
-    update: (v: T) => { if (key) { cache.set(key, v); redraw(n => n + 1) } },
+    /** A failed request changes what is on screen, but not the saved copy. */
+    update: (v: T, save = true) => { if (key) { cache.set(key, v); tell(key); if (keep && save) keepPage(key, v) } },
   }
 }
-/** After signing in or out: drop every answer, and let whatever is on screen ask again. */
-export const forgetRemote = () => { cache.clear(); age++; watching.forEach(fn => fn()) }
+/** After signing in or out: drop every answer, also the saved ones, and let whatever is on screen ask again. */
+export const forgetRemote = () => { for (const c of [cache, old, asking, long, written]) c.clear(); void pages.clear(); age++; watching.forEach(fn => fn()) }

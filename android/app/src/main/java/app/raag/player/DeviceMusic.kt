@@ -28,6 +28,8 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
     private var preparing = false
     private var web = false
     private var slow: WebSource? = null
+    private var ahead: Pair<String, WebSource>? = null
+    private val kept = Kept.of(context)
     private var wanted = false           // Whether it should play once it is ready.
     private val wifi = context.applicationContext.getSystemService(WifiManager::class.java).let {
         @Suppress("DEPRECATION") it.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "raag:stream").apply { setReferenceCounted(false) }
@@ -83,16 +85,22 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
 
     private fun state(s: String) = emit("device.state", JSONObject().put("id", id).put("state", s))
 
-    fun load(key: String, at: Double, url: String = ""): Boolean {
+    /** Plays a file on this phone, or free music: from its saved copy if there is one, or else from its address on the web. */
+    fun load(key: String, at: Double, url: String = "", plain: Boolean = false): Boolean {
         release()
         id = key; lastKey = key; lastUrl = url; lastAt = at; wanted = true; preparing = true
-        web = url.startsWith("https://")
-        val uri = if (web) Uri.parse(url) else ContentUris.withAppendedId(source, key.toLongOrNull() ?: return false.also { preparing = false })
+        val copy = if (url.startsWith("https://")) kept.song(key) else null
+        web = url.startsWith("https://") && copy == null
+        val uri = if (url.startsWith("https://")) Uri.parse(url) else ContentUris.withAppendedId(source, key.toLongOrNull() ?: return false.also { preparing = false })
         val p = MediaPlayer()
         return try {
             p.setAudioAttributes(sound)
             p.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
-            if (web && WebSource.suits(url)) p.setDataSource(WebSource(url) { waits -> main.post { if (player === p && ready && wanted) state(if (waits) "loading" else "playing") } }.also { slow = it })
+            if (copy != null) p.setDataSource(copy.path)
+            else if (!plain && WebSource.suits(url)) p.setDataSource((ahead?.takeIf { it.first == key }?.second?.also { ahead = null } ?: source(key, url)).also { s ->
+                slow = s
+                s.onWait = { waits -> main.post { if (player === p && ready && wanted) state(if (waits) "loading" else "playing") } }
+            })
             else if (web) p.setDataSource(url) else p.setDataSource(context, uri)
             p.setVolume(level, level)
             p.setOnPreparedListener {
@@ -105,6 +113,7 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
             p.setOnCompletionListener { PlaybackService.stayAwake(context); state("ended") }
             p.setOnErrorListener { _, _, _ ->
                 val waiting = interrupted
+                val pieces = slow != null
                 val wasWanted = wanted && !waiting
                 ready = false; preparing = false
                 if (!waiting) wanted = false
@@ -114,7 +123,10 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
                 if (player === p) player = null
                 if (wifi.isHeld) wifi.release()
                 // A dropped connection while paused or waiting on a call must not skip; the next play() loads it again.
-                if (wasWanted && web) emit("device.error", JSONObject().put("id", id))
+                if (copy != null) { copy.delete(); emit("song.lost", JSONObject().put("id", id)) }
+                // A saved copy that does not play is worth less than none, and a site that does not send pieces still plays the ordinary way.
+                if (wasWanted && (copy != null || (pieces && !url.startsWith("https://archive.org/")))) { if (!load(lastKey, lastAt, lastUrl, plain = copy == null)) emit("device.error", JSONObject().put("id", id)) }
+                else if (wasWanted && web) emit("device.error", JSONObject().put("id", id))
                 else state(if (waiting) "waiting" else "paused")
                 true
             }
@@ -169,6 +181,15 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
         state("paused")
     }
     fun seek(at: Double) { lastAt = at; player?.takeIf { ready }?.seekTo((at * 1000).toLong(), MediaPlayer.SEEK_CLOSEST) }
+    private fun source(key: String, url: String) = WebSource(url, kept.part(key)) { part -> if (kept.finish(key, part)) emit("song.kept", JSONObject().put("id", key)) }
+    /** Has the start of the next free song here, so moving on to it is quick. */
+    fun prepare(key: String, url: String) {
+        if (key == id || ahead?.first == key) return
+        ahead?.second?.close(); ahead = null
+        if (kept.song(key) == null && WebSource.suits(url)) ahead = key to source(key, url).also { it.begin() }
+    }
+    /** Keeps the song that is playing on this phone. False when the phone is too full. */
+    fun keep(key: String, more: Boolean) = kept.song(key) != null || key != id || slow?.keep(more) ?: true
     fun volume(v: Double) { level = v.toFloat().coerceIn(0f, 1f); player?.setVolume(level, level) }
     fun release() { main.removeCallbacks(ticker); slow?.close(); slow = null; player?.release(); player = null; ready = false; preparing = false; if (wifi.isHeld) wifi.release(); audio.abandonAudioFocusRequest(focus) }
 }

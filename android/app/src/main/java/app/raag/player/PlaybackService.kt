@@ -23,7 +23,6 @@ import android.os.Looper
 import android.os.PowerManager
 import android.view.KeyEvent
 import org.json.JSONObject
-import java.net.URL
 import java.util.concurrent.Executors
 
 /** Lock screen, notification, headset and watch controls. Keeps Android from closing Raag while music plays. */
@@ -190,7 +189,7 @@ class PlaybackService : Service() {
                 work.execute {
                     val got = runCatching {
                         if ("/device-art/" in url) saved(url)
-                        else if (url.startsWith("https://")) URL(url).openStream().use { BitmapFactory.decodeStream(it) } else null
+                        else if (url.startsWith("https://")) Kept.of(app).cover(url)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } else null
                     }.getOrNull()
                     Handler(Looper.getMainLooper()).post { if (url == artUrl && session === s) { art = got; describe(); running?.let { post(it) } } }
                 }

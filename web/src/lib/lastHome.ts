@@ -24,5 +24,11 @@ export function newAccount(who: string): boolean {
   } catch { return false }
 }
 
+const NAME = 'raag.name'
+type Who = { signedIn: boolean; name: string; photo: string; premium: boolean; id: string }
+/** Without internet YouTube Music cannot say who is signed in, so Raag shows who it was the last time. It holds no sign-in. */
+export const remember = (a: Who) => { try { if (a.signedIn) localStorage.setItem(NAME, JSON.stringify(a)); else localStorage.removeItem(NAME) } catch { /* Only the name is missing then. */ } }
+export function lastAccount(): Partial<Who> { try { return JSON.parse(localStorage.getItem(NAME) ?? '{}') } catch { return {} } }
+
 /** An account's own playlists only open while it is signed in. Raag's playlists, albums, artists and YouTube Music's public lists always do. */
 export const opensForAll = (c: Card) => c.id.startsWith('raag:') || c.kind !== 'playlist' || /^(VL)?RDCLAK/.test(c.id)

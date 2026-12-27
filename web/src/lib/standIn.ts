@@ -48,13 +48,14 @@ export function install() {
     'device.play': () => { if (file.id) { file.on = true; fileState('playing') } },
     'device.pause': () => { if (file.on) { file.on = false; fileState('paused') } },
     'device.seek': p => { file.at = p.at },
+    'song.keep': p => { setTimeout(() => emit('song.kept', { id: p.id }), 1500) },
     'outputs.play': p => outputs.list.forEach(o => { o.on = p.ids.includes(o.id) }),
     'link.start': () => setTimeout(devices, 300),
     'link.connect': () => { Object.assign(other, { asking: 'them', code: '4821' }); devices(); setTimeout(() => { Object.assign(other, { asking: '', code: '', known: true, on: true }); devices(); emit('link.message', { id: other.id, offset: 0, data: { k: 'last', queue: tracks.slice(4, 30), index: 2, at: 83, when: Date.now(), playing: true } }) }, 2500) },
   }
   useWebStandIn((id, method, params) => setTimeout(() => {
     shellDoes[method]?.(params)
-    const shell: Record<string, unknown> = { 'device.list': [], about: { version: '1.5', equaliser: true, ytmApp: true }, 'cache.size': 48e6, outputs }
+    const shell: Record<string, unknown> = { 'device.list': [], about: { version: '1.5', equaliser: true, ytmApp: true }, 'cache.size': { songs: 31e6, pages: 48e6 }, 'songs.have': params?.ids, outputs }
     const m = method === 'ytm' ? answer(params.method, params.params) : shell[method] ?? null
     ;(window as any).__raagEmit(JSON.stringify({ type: 'reply', id, ok: true, result: m }))
   }, 60))

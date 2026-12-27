@@ -1,26 +1,46 @@
 package app.raag.player
 
 import android.media.MediaDataSource
+import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.BitSet
 import java.util.concurrent.Executors
 
 /**
- * Reads a long recording from the Internet Archive, whose server is slow for each connection on its own.
- * It fetches a few pieces at once and keeps ahead of the music. It also does not say how long the file is, because
- * Android would then fetch the end of it before it plays the start.
+ * Reads a song from Audius or a long recording from the Internet Archive, and keeps ahead of the music. The Archive is slow
+ * for each connection on its own, so that takes a few small pieces at once. Audius needs a second to answer, and is quick
+ * after that, so there one request brings a long stretch. The same pieces go into a file, so a song that someone listened to
+ * can stay on this phone without being fetched twice. It does not say how long the file is, because Android would then fetch
+ * the end of it before it plays the start.
  */
-class WebSource(private val address: String, private val onWait: (Boolean) -> Unit) : MediaDataSource() {
+class WebSource(private val address: String, private val part: File?, private val onWhole: (File) -> Unit) : MediaDataSource() {
+    /** Told when the music has to wait for a piece, and when it can go on. */
+    @Volatile var onWait: (Boolean) -> Unit = {}
+    private val archive = address.startsWith("https://archive.org/")
+    private val stretch = if (archive) 1 else 32      // How many pieces one request brings.
+    private val lines = if (archive) 4 else 3
+    private val reach = if (archive) 40 else 24       // How far ahead of the music it asks for more.
+
     private val lock = Object()
     private val pieces = HashMap<Int, ByteArray>()
     private val coming = HashSet<Int>()
-    private val work = Executors.newFixedThreadPool(LINES)
-    @Volatile private var closed = false
-    @Volatile private var place = address      // Where the Archive sent us, so it is asked only once.
+    private var busy = 0
+    private val work = Executors.newFixedThreadPool(4)
+    @Volatile private var closed = false      // The player is done with it.
+    @Volatile private var over = false        // So is everything else.
+    @Volatile private var place = address      // Where the site sent us, so it is asked only once.
     private var length = Long.MAX_VALUE
     private var now = 0
     private var broken: IOException? = null
+
+    private val disk = part?.let { runCatching { RandomAccessFile(it, "rw") }.getOrNull() }
+    private val got = BitSet()
+    private var keeping = false
+    private var extra = false
+    private var saved = false
 
     override fun getSize() = -1L
 
@@ -41,65 +61,150 @@ class WebSource(private val address: String, private val onWait: (Boolean) -> Un
         return if (done == 0) -1 else done
     }
 
+    private fun here(i: Int) = i in pieces || got[i]
+
     /** Waits for a piece. After a wait it also takes in the next one, so the music does not stop again at once. */
     private fun piece(i: Int): ByteArray? {
         now = i
         fetch()
-        pieces[i]?.let { return it }
-        onWait(true)
-        try {
-            while (!closed && broken == null && i * PIECE.toLong() < length && (pieces[i] == null || (pieces[i + 1] == null && (i + 1) * PIECE.toLong() < length))) lock.wait()
-        } catch (e: InterruptedException) { throw IOException("Stopped") } finally { onWait(false) }
-        if (closed) throw IOException("Closed")
-        return pieces[i] ?: broken?.let { throw it }
-    }
-
-    /** Keeps every line busy with the pieces that come next. Call with the lock held. */
-    private fun fetch() {
-        if (closed || broken != null) return
-        pieces.keys.removeAll { it != 0 && (it < now - 4 || it > now + AHEAD) }
-        var i = now
-        while (coming.size < LINES && i < now + AHEAD && i * PIECE.toLong() < length) {
-            if (i !in pieces && coming.add(i)) { val wanted = i; work.execute { get(wanted) } }
-            i++
-        }
-    }
-
-    private fun get(i: Int) {
-        var problem: IOException? = null
-        for (go in 0 until 4) {
-            if (closed) return
+        if (!here(i)) {
+            onWait(true)
             try {
-                val (bytes, total) = read(i)
-                return synchronized(lock) { length = total; pieces[i] = bytes; coming.remove(i); fetch(); lock.notifyAll() }
-            } catch (e: IOException) { problem = e; place = address; try { Thread.sleep(500L * (go + 1)) } catch (_: InterruptedException) { return } }
+                while (!closed && broken == null && i * PIECE.toLong() < length && (!here(i) || (!here(i + 1) && (i + 1) * PIECE.toLong() < length))) lock.wait()
+            } catch (e: InterruptedException) { throw IOException("Stopped") } finally { onWait(false) }
+            if (closed) throw IOException("Closed")
         }
-        synchronized(lock) { broken = problem; lock.notifyAll() }
+        return pieces[i] ?: (if (got[i]) saved(i).also { pieces[i] = it } else null) ?: broken?.let { throw it }
     }
 
-    private fun read(i: Int): Pair<ByteArray, Long> {
-        val start = i * PIECE.toLong()
+    /** Fetches only the start, for a song that is up next. */
+    fun begin() = synchronized(lock) { if (wants(0)) get(0, 8, false) }
+
+    /** Saves this song once all of it is here. `more` also fetches what playing it does not. False when the phone is too full. */
+    fun keep(more: Boolean): Boolean {
+        if (disk == null) return false
+        synchronized(lock) { if (!closed) { keeping = true; extra = more; work.execute { finish() }; fetch() } }
+        return true
+    }
+
+    private fun wants(i: Int) = i !in pieces && !got[i] && i !in coming
+
+    /** Asks for the pieces that come next. Call with the lock held. */
+    private fun fetch() {
+        if (over || broken != null) return
+        if (!closed) {
+            pieces.keys.removeAll { it != 0 && (it < now - 4 || it > now + reach + stretch) }
+            var i = now
+            while (busy < lines && i < now + reach && i * PIECE.toLong() < length) { if (wants(i)) get(i, stretch, false); i++ }
+        }
+        // The rest of a song that stays here. The music comes first, so this only uses lines that are free.
+        if (!keeping || !extra || saved || length == Long.MAX_VALUE) return
+        var i = got.nextClearBit(0)
+        while (busy < 2 && i * PIECE.toLong() < length) { if (i !in coming) get(i, stretch, true); i = got.nextClearBit(i + 1) }
+    }
+
+    private fun get(first: Int, count: Int, rest: Boolean) {
+        var last = first
+        while (last + 1 < first + count && (last + 1) * PIECE.toLong() < length && wants(last + 1)) last++
+        for (i in first..last) coming.add(i)
+        busy++
+        work.execute { bring(first, last, rest) }
+    }
+
+    private fun bring(first: Int, last: Int, rest: Boolean) {
+        var i = first; var tries = 0; var problem: IOException? = null
+        while (i <= last && i * PIECE.toLong() < synchronized(lock) { length } && !over) {
+            try { read(i, last) { bytes -> took(i, bytes, rest); i++; tries = 0; !over } }
+            catch (e: IOException) {
+                problem = e
+                // An address that Audius gave us runs out after a while. If its own address does not send pieces either, trying again is no use.
+                val refused = e is Refused && place == address && !archive
+                place = address
+                if (++tries >= 4 || refused) break
+                try { Thread.sleep(500L * tries) } catch (_: InterruptedException) { return }
+            }
+        }
+        val done = i > last || i * PIECE.toLong() >= synchronized(lock) { length }
+        val gone = synchronized(lock) {
+            for (n in i..last) coming.remove(n)
+            busy--
+            // Saving the rest did not work out. The music itself goes on.
+            if (!done) { if (rest || closed) extra = false else broken = problem }
+            fetch(); lock.notifyAll()
+            closed && !(keeping && extra && !saved)
+        }
+        if (gone) shut()
+    }
+
+    private fun took(i: Int, bytes: ByteArray, rest: Boolean) {
+        val file = disk
+        val stored = file != null && runCatching { synchronized(file) { file.seek(i * PIECE.toLong()); file.write(bytes) } }.isSuccess
+        synchronized(lock) {
+            if (stored) got.set(i) else extra = false
+            if ((!rest || !stored) && !closed) pieces[i] = bytes
+            coming.remove(i); fetch(); lock.notifyAll()
+        }
+        finish()
+    }
+
+    /** A piece from the file, after moving back in the song. Call with the lock held. */
+    private fun saved(i: Int): ByteArray = synchronized(disk!!) {
+        ByteArray(minOf(PIECE.toLong(), length - i * PIECE.toLong()).toInt()).also { disk.seek(i * PIECE.toLong()); disk.readFully(it) }
+    }
+
+    private fun finish() {
+        synchronized(lock) { if (!keeping || saved || over || length == Long.MAX_VALUE || got.cardinality().toLong() != (length + PIECE - 1) / PIECE) return; saved = true }
+        val whole = runCatching { synchronized(disk!!) { disk.fd.sync(); disk.length() == length } }.getOrDefault(false)
+        if (whole) onWhole(part!!) else part?.delete()
+        if (closed) shut()
+    }
+
+    private class Refused(code: Int) : IOException("Answered $code")
+
+    /** Hands over each piece as soon as it is complete, until `next` says to stop. */
+    private fun read(first: Int, last: Int, next: (ByteArray) -> Boolean) {
+        val start = first * PIECE.toLong()
         val c = URL(place).openConnection() as HttpURLConnection
         c.connectTimeout = 12_000; c.readTimeout = 15_000
-        c.setRequestProperty("Range", "bytes=$start-${start + PIECE - 1}")
+        c.setRequestProperty("Range", "bytes=$start-${(last + 1) * PIECE.toLong() - 1}")
         c.setRequestProperty("Accept-Encoding", "identity")
         c.setRequestProperty("User-Agent", "Raag")
         val code = c.responseCode
-        if (code == 416) return ByteArray(0) to minOf(length, start)
+        if (code == 416) { synchronized(lock) { length = minOf(length, start) }; return }
         val total = c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
-        if (code != 206 || total == null || c.url.protocol != "https") { c.disconnect(); throw IOException("Answered $code") }
+        if (code != 206 || total == null || c.url.protocol != "https") { c.disconnect(); throw Refused(code) }
         place = c.url.toString()
-        val out = ByteArray(minOf(PIECE.toLong(), total - start).toInt()); var n = 0
-        c.inputStream.use { while (n < out.size) { if (closed) throw IOException("Closed"); val got = it.read(out, n, out.size - n); if (got < 0) throw IOException("Cut short"); n += got } }
-        return out to total
+        synchronized(lock) { length = total }
+        c.inputStream.use {
+            for (i in first..last) {
+                val size = minOf(PIECE.toLong(), total - i * PIECE.toLong()).toInt()
+                if (size <= 0) return
+                val out = ByteArray(size); var n = 0
+                while (n < size) { if (over) throw IOException("Closed"); val more = it.read(out, n, size - n); if (more < 0) throw IOException("Cut short"); n += more }
+                if (!next(out)) return
+            }
+        }
     }
 
-    override fun close() { closed = true; work.shutdownNow(); synchronized(lock) { pieces.clear(); lock.notifyAll() } }
+    override fun close() {
+        val rest = synchronized(lock) {
+            if (closed) return
+            closed = true
+            pieces.clear(); lock.notifyAll()
+            (keeping && extra && !saved && broken == null && length != Long.MAX_VALUE).also { if (it) fetch() }
+        }
+        if (!rest) shut()
+    }
+
+    private fun shut() {
+        synchronized(lock) { if (over) return; over = true }
+        work.shutdownNow()
+        runCatching { disk?.close() }
+        if (!saved) part?.delete()
+    }
 
     companion object {
         private const val PIECE = 64 * 1024
-        private const val LINES = 4
-        private const val AHEAD = 40      // About two and a half minutes of music.
-        fun suits(url: String) = url.startsWith("https://archive.org/")
+        fun suits(url: String) = url.startsWith("https://archive.org/") || url.startsWith("https://api.audius.co/")
     }
 }

@@ -2,22 +2,27 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties,
 import { useShallow } from 'zustand/react/shallow'
 import { clockText } from '../lib/text'
 import type { Card, Shelf, Track } from '../lib/types'
+import { useAway } from '../lib/online'
+import { useLibrary } from '../store/library'
+import { isKept, playsOffline } from '../store/offline'
 import { playAll, playSong, usePlayer } from '../store/player'
 import { useUI } from '../store/ui'
 import { Art, Bars, cx, IconButton, placeIcon } from './bits'
+import { Icon } from './Icon'
 
 interface RowProps { track: Track; onPlay(): void; onMenu(): void; number?: number; plain?: boolean; sub?: string }
 
 export const Row = memo(function Row({ track, onPlay, onMenu, number, plain, sub }: RowProps) {
   const [here, moving] = usePlayer(useShallow(s => { const on = s.queue[s.index]?.id === track.id; return [on, on && s.status === 'playing'] }))
+  const kept = useLibrary(s => isKept(track, s.kept)), away = useAway(s => s.away), plays = kept || (away && playsOffline(track))
   return (
-    <div className={cx('row', here && 'here', track.missing && 'missing')}>
+    <div className={cx('row', here && 'here', (track.missing || (away && !plays)) && 'missing')}>
       <button type="button" className="row-main" onClick={onPlay} onContextMenu={e => { e.preventDefault(); onMenu() }}>
         {!plain && <Art url={track.art} seed={track.title} px={48} />}
         {plain && number !== undefined && <span className="row-number">{here ? <Bars still={!moving} /> : number}</span>}
         <span className="row-text">
           <span className="row-title">{track.title}</span>
-          <span className="row-sub">{track.missing ? 'No match found' : sub ?? (track.artist || 'Unknown artist')}</span>
+          <span className="row-sub">{plays && <span className="keeps" role="img" aria-label="Plays without internet" title="Plays without internet"><Icon name="download" size={14} weight={2.2} /></span>}{track.missing ? 'No match found' : sub ?? (track.artist || 'Unknown artist')}</span>
         </span>
         {track.album && !sub && <span className="row-album">{track.album}</span>}
         {here && !plain && <Bars still={!moving} />}

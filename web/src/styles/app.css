@@ -110,6 +110,7 @@ small { font-size: 13px }
 .row-main.round > .art { border-radius: 50% }
 .row-text { flex: 1; min-width: 0; display: grid; gap: 1px }
 .row-title, .row-sub, .tile-title, .tile-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block }
+.keeps { display: inline-grid; vertical-align: -2px; margin-right: 5px; color: var(--accent) }
 .row-title { font-size: 16.500px; font-weight: 500 }
 .row-sub { font-size: 14px; color: var(--text-2) }
 .row-time, .row-number { font-size: 14px; color: var(--text-3); font-variant-numeric: tabular-nums }

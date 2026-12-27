@@ -63,7 +63,7 @@ final class NowPlaying {
         guard let url = URL(string: address) else { return }
         if url.scheme == "raag" { if let d = localArt(url.lastPathComponent) { show(d) }; return }
         guard url.scheme == "https" else { return }
-        Task { if let (d, _) = try? await URLSession.shared.data(from: url), address == art { show(d) } }
+        Task { if let d = await Kept.cover(address), address == art { show(d) } }
     }
 
     private func show(_ data: Data) {

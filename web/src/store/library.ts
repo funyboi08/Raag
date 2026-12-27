@@ -6,7 +6,7 @@ import { hash } from '../lib/text'
 import type { Card, Found, ImportedList, Playlist, Track } from '../lib/types'
 import { useUI } from './ui'
 
-interface Saved { playlists: Playlist[]; liked: Track[]; recents: Track[]; places: Card[]; searches: Found[] }
+interface Saved { playlists: Playlist[]; liked: Track[]; recents: Track[]; places: Card[]; searches: Found[]; /** Free songs that Raag saved after they were heard. */ kept: Track[] }
 interface Library extends Saved {
   loaded: boolean
   device: Track[]
@@ -30,7 +30,7 @@ interface Library extends Saved {
   scanDevice(pick: boolean): Promise<void>
 }
 
-const KEYS = ['playlists', 'liked', 'recents', 'places', 'searches'] as const
+const KEYS = ['playlists', 'liked', 'recents', 'places', 'searches', 'kept'] as const
 
 /** Raag 1.0 on Android kept the library elsewhere. Copy it in once, and never over something newer. */
 async function bringOver() {
@@ -46,7 +46,7 @@ async function bringOver() {
 }
 
 export const useLibrary = create<Library>((set, get) => ({
-  loaded: false, playlists: [], liked: [], recents: [], places: [], searches: [], device: [], scanning: false,
+  loaded: false, playlists: [], liked: [], recents: [], places: [], searches: [], kept: [], device: [], scanning: false,
   async restore() {
     try {
       await bringOver()
@@ -54,6 +54,9 @@ export const useLibrary = create<Library>((set, get) => ({
       set(Object.fromEntries(KEYS.map((k, i) => [k, values[i] ?? []])) as unknown as Saved)
     } finally { set({ loaded: true }) }
     call<Track[]>('device.list').then(device => set({ device }), () => {})
+    // The songs themselves are files that the shell keeps. List only the ones it still has.
+    const { kept } = get()
+    if (kept.length) call<string[]>('songs.have', { ids: kept.map(t => t.free) }).then(have => { if (Array.isArray(have) && have.length < kept.length) { const there = new Set(have); set(s => ({ kept: s.kept.filter(t => there.has(t.free!)) })) } }, () => {})
   },
   create(name, tracks = []) {
     const p: Playlist = { id: hash(name + Date.now()), name, from: 'raag', tracks, createdAt: Date.now() }

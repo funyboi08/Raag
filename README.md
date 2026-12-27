@@ -251,6 +251,6 @@ Raag comes without any warranty. These are the terms in short; the [LICENSE](LIC
 
 The layout follows [Spotify Liquid glass UI](https://www.figma.com/community/file/1515049646126843083/spotify-liquid-glass-ui) by mehdi, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Colours, type, icon and code are Raag's own. Raag is an unofficial app. It is not made or approved by YouTube, Spotify, Apple, Amazon, Audius, the Internet Archive, All India Radio or Radio Paradise.
 
-Free songs and recordings belong to the people who made them. Raag plays them from the site that offers them and keeps no copy. From the Internet Archive it lists only items with a Creative Commons licence, and concerts by bands that allow sharing.
+Free songs and recordings belong to the people who made them. Raag plays them from the site that offers them. Once you have listened to a song or recording for half a minute, Raag keeps a copy on your own device, so it starts at once and plays without internet. The copy stays there until you clear it in Settings, and Raag does not share it. Live radio is never saved. From the Internet Archive it lists only items with a Creative Commons licence, and concerts by bands that allow sharing.
 
 Fonts and libraries made by others keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -15,7 +15,7 @@ const TONES: [number, number, number][] = [[96, 82, 128], [150, 108, 58], [66, 7
 const tints = new Map<string, string>()
 
 /** The cover's main colour, kept deep. The player mixes it into the theme's own background. Returns "r g b". */
-export async function artTint(url: string | undefined, seed: string): Promise<string> {
+export async function artTint(url: string | undefined, seed: string, drawn = (u?: string) => u): Promise<string> {
   const key = url ?? seed
   const known = tints.get(key)
   if (known) return known
@@ -24,7 +24,8 @@ export async function artTint(url: string | undefined, seed: string): Promise<st
     try {
       const img = new Image()
       img.crossOrigin = 'anonymous'
-      img.src = sizedArt(url, 60)!
+      const small = sizedArt(url, 60)!
+      img.src = small === url ? url : drawn(small)!
       await img.decode()
       const c = document.createElement('canvas')
       c.width = c.height = 20

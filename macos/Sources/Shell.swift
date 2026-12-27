@@ -170,10 +170,13 @@ final class Shell: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
                 reply(id, await device.scan())
             }
         case "device.load": device.load(p["id"] as? String ?? "", at: p["at"] as? Double ?? 0, from: p["url"] as? String) ? reply(id) : fail(id, "That file has moved or was deleted.")
+        case "device.prepare": device.prepare(p["id"] as? String ?? "", from: p["url"] as? String ?? ""); reply(id)
         case "device.play": device.play(); reply(id)
         case "device.pause": device.pause(); reply(id)
         case "device.seek": device.seek(p["at"] as? Double ?? 0); reply(id)
         case "device.volume": device.volume(p["value"] as? Double ?? 1); reply(id)
+        case "song.keep": device.keep(p["id"] as? String ?? "", extra: p["extra"] as? Bool ?? false) ? reply(id) : fail(id, "full")
+        case "songs.have": let ids = p["ids"] as? [String] ?? []; Task { reply(id, await Task.detached { ids.filter { Kept.song($0) != nil } }.value) }
         case "theme":
             Look.choice = p["follow"] as? Bool == true ? "follow" : p["dark"] as? Bool == true ? "dark" : "light"
             window?.appearance = Look.appearance
@@ -184,10 +187,12 @@ final class Shell: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
             Task {
                 do { try await device.download(p["url"] as? String ?? ""); event("device.changed", await device.scan()); reply(id) } catch { fail(id, error.localizedDescription) }
             }
-        case "cache.size": Task { reply(id, await Task.detached { Self.cacheSize() }.value) }
+        case "cache.size": Task { reply(id, await Task.detached { ["songs": Kept.songsSize(), "pages": Self.cacheSize() + Kept.coversSize()] }.value) }
         case "cache.clear":
             // Only what is quick to fetch again. Sign-ins and the library are not caches.
             Task {
+                if p["what"] as? String == "songs" { await Task.detached { Kept.clearSongs() }.value; return reply(id) }
+                await Task.detached { Kept.clearCovers() }.value
                 for store in [ui.configuration.websiteDataStore, engine.configuration.websiteDataStore] { await store.removeData(ofTypes: [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache], modifiedSince: .distantPast) }
                 reply(id)
             }

@@ -393,10 +393,13 @@ class MainActivity : Activity() {
         root.addView(ui, fill)
     }
 
+    private val kept by lazy { Kept.of(this) }
     private val loader by lazy {
         WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .addPathHandler("/device-art/") { id -> device.art(id)?.let { WebResourceResponse("image/jpeg", null, it) } }
+            // The rest of the address is the cover's own, on the web.
+            .addPathHandler("/cover/") { address -> kept.picture(address) }
             .build()
     }
 
@@ -504,6 +507,9 @@ class MainActivity : Activity() {
             "device.pause" -> { device.pause(); reply(id) }
             "device.seek" -> { device.seek(p.optDouble("at", 0.0)); reply(id) }
             "device.volume" -> { device.volume(p.optDouble("value", 1.0)); reply(id) }
+            "device.prepare" -> { device.prepare(p.optString("id"), p.optString("url")); reply(id) }
+            "song.keep" -> if (device.keep(p.optString("id"), p.optBoolean("extra"))) reply(id) else fail(id, "full")
+            "songs.have" -> work.execute { val ids = p.optJSONArray("ids") ?: JSONArray(); reply(id, JSONArray((0 until ids.length()).map { ids.getString(it) }.filter { kept.song(it) != null })) }
             "library.old" -> when {
                 !ownProcess || prefs.getBoolean("moved", false) -> reply(id, "")
                 oldLibrary != null -> reply(id, oldLibrary)
@@ -523,8 +529,9 @@ class MainActivity : Activity() {
             "ytm.app" -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/watch?v=" + Uri.encode(p.optString("videoId")))).setPackage(YT_APP)) }
                 .fold({ reply(id) }, { fail(id, "The YouTube Music app is not on this phone.") })
             "download" -> runCatching { download(p.optString("url"), p.optBoolean("wifiOnly", true)) }.fold({ reply(id, JSONObject().put("waiting", true)) }, { fail(id, it.message ?: "That link cannot be downloaded.") })
-            "cache.size" -> work.execute { reply(id, caches().sumOf { d -> d.walkBottomUp().filter { it.isFile }.sumOf { it.length() } }) }
-            "cache.clear" -> { ui.clearCache(true); engine.clearCache(true); main.postDelayed({ reply(id) }, 400) }
+            "cache.size" -> work.execute { reply(id, JSONObject().put("songs", kept.songsSize()).put("pages", kept.coversSize() + caches().sumOf { d -> d.walkBottomUp().filter { it.isFile }.sumOf { it.length() } })) }
+            "cache.clear" -> if (p.optString("what") == "songs") work.execute { kept.clearSongs(); reply(id) }
+            else { work.execute { kept.clearCovers() }; ui.clearCache(true); engine.clearCache(true); main.postDelayed({ reply(id) }, 400) }
             "outputs" -> reply(id, outputs.state())
             "outputs.play" -> outputs.play(p.optString("id"), p.optBoolean("on")).let { if (it == null) reply(id, outputs.state()) else fail(id, it) }
             "outputs.allow" -> if (outputs.allowed) reply(id, outputs.state()) else { outputsAsk = id; requestPermissions(outputs.permissions, 4) }

@@ -3,7 +3,8 @@ import { MiniPlayer, NowPlaying, SideBar, TabBar } from './components/chrome'
 import { cx, forgetRemote } from './components/bits'
 import { Sheets } from './components/sheets'
 import { call, on, platform, ytm } from './lib/bridge'
-import { lastHome, newAccount } from './lib/lastHome'
+import { lastAccount, lastHome, newAccount, remember } from './lib/lastHome'
+import { away, useAway } from './lib/online'
 import { keepPace, setPace } from './lib/pace'
 import { currentPrahar } from './lib/prahar'
 import { Screen } from './screens'
@@ -13,15 +14,20 @@ import { next, previous, restorePlayer, toggle } from './store/player'
 import { applyTheme, useAbout, useSettings, type About } from './store/settings'
 import { useUI, type Route } from './store/ui'
 
+/** YouTube Music cannot say who is signed in without internet. A wrong answer would drop the saved pages, so it is not even asked. */
+const unsure = () => useUI.setState(u => ({ account: { ...u.account, ...(!u.account.ready && away() && lastAccount()), failed: true } }))
 async function refreshAccount() {
+  if (away()) return unsure()
   try {
     const s = await ytm<{ signedIn: boolean; name: string; photo: string; premium: boolean; id: string }>('status')
+    if (away()) return unsure()
     const a = useUI.getState().account
     useUI.setState({ account: { ready: true, failed: false, ...s } })
+    remember(s)
     // Another account, or none: also when the sign-in ran out while Raag was closed.
     const other = (!s.signedIn || !!s.id) && newAccount(s.signedIn ? s.id : '')
     if (other || (a.ready && s.signedIn !== a.signedIn)) { lastHome.drop(); useLibrary.getState().leaveAccount(); forgetRemote() }
-  } catch { useUI.setState(u => ({ account: { ...u.account, failed: true } })) }
+  } catch { unsure() }
 }
 
 const HOME = { name: 'home' } as const
@@ -56,7 +62,7 @@ export function App() {
     void refreshAccount()
     applyTheme()
     call<About>('about').then(a => { if (a) useAbout.setState(a) }, () => {})
-    const off = [on('ytm.ready', refreshAccount), on('window.full', (v: boolean) => document.documentElement.toggleAttribute('data-full', v)), on('open.settings', () => useUI.getState().go({ name: 'settings' }))]
+    const off = [useAway.subscribe(s => { if (!s.away) void refreshAccount() }), on('ytm.ready', refreshAccount), on('window.full', (v: boolean) => document.documentElement.toggleAttribute('data-full', v)), on('open.settings', () => useUI.getState().go({ name: 'settings' }))]
     const keys = (e: KeyboardEvent) => {
       if ((e.target as Element).closest('input, textarea')) return
       if (e.key === 'Escape') useUI.getState().back()

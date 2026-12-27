@@ -1,11 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Choice, Empty, forgetRemote, IconButton } from '../components/bits'
+import { Choice, cx, Empty, forgetRemote, IconButton } from '../components/bits'
 import { Icon } from '../components/Icon'
 import { TrackList } from '../components/lists'
 import { SERVICES } from '../components/sheets'
 import { call, platform, ytm } from '../lib/bridge'
+import { drawn } from '../lib/cover'
 import { lastHome } from '../lib/lastHome'
+import { pages } from '../lib/pages'
 import { plural } from '../lib/text'
 import { useLibrary } from '../store/library'
 import { current, usePlayer } from '../store/player'
@@ -73,7 +75,7 @@ export function SettingsPage() {
     <div className="screen narrow">
       <Back title="Settings" />
       <section className="account main glass">
-        {a.photo ? <img className="face" src={a.photo} alt="" /> : <span className="service-dot" style={{ background: SERVICES[0].color }} />}
+        {a.photo ? <img className="face" src={drawn(a.photo)} alt="" /> : <span className="service-dot" style={{ background: SERVICES[0].color }} />}
         <div><h3>{a.signedIn && a.name ? a.name : 'YouTube Music'}</h3><p>{a.signedIn ? 'Signed in to YouTube Music. Search, your library and playback use this account.' : 'Plays everything in Raag. Sign in to use your library and your Premium subscription.'}</p></div>
         {a.signedIn ? <button className="btn" onClick={signOut}>Sign out</button> : <button className="btn primary" onClick={signIn}>Sign in</button>}
       </section>
@@ -125,14 +127,31 @@ export function SettingsPage() {
 
 const size = (bytes: number) => (bytes < 1e6 ? 'Less than 1 MB' : bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`)
 
+/** Asks once more before it deletes anything, and forgets the question after a few seconds. */
+function Clear({ title, children, sure, none, run }: { title: string; children: string; sure: string; none?: boolean; run(): Promise<void> }) {
+  const [step, setStep] = useState<'' | 'sure' | 'busy'>('')
+  useEffect(() => { if (step !== 'sure') return; const t = setTimeout(() => setStep(''), 6000); return () => clearTimeout(t) }, [step])
+  const press = async () => { if (step !== 'sure') return setStep('sure'); setStep('busy'); await run(); setStep('') }
+  return <div className="switch"><span><b>{title}</b><small role={step === 'sure' ? 'alert' : undefined}>{step === 'sure' ? sure : children}</small></span><button className={cx('btn small', step === 'sure' && 'primary')} aria-label={`Clear ${title.toLowerCase()}`} disabled={none || step === 'busy'} onClick={press}>{step === 'busy' ? 'Clearing' : step === 'sure' ? 'Delete' : 'Clear'}</button></div>
+}
+
 function Storage() {
-  const [bytes, setBytes] = useState<number>(), [busy, setBusy] = useState(false)
-  const look = () => call<number>('cache.size').then(setBytes, () => {})
-  useEffect(() => { void look() }, [])
-  const clear = async () => { setBusy(true); try { await call('cache.clear'); await look(); useUI.getState().say('Cache cleared. Your library is untouched') } catch (e) { say(e as Error) } finally { setBusy(false) } }
+  const [sizes, setSizes] = useState<{ songs: number; pages: number }>(), kept = useLibrary(s => s.kept.length)
+  const look = async () => { try { const [shell, own] = await Promise.all([call<{ songs: number; pages: number }>('cache.size'), pages.size()]); setSizes({ songs: shell.songs, pages: shell.pages + own }) } catch { /* The sizes are a nicety. */ } }
+  useEffect(() => { void look() }, [kept])
+  const clear = async (what: 'songs' | 'pages') => {
+    try {
+      await call('cache.clear', { what })
+      if (what === 'songs') useLibrary.setState({ kept: [] })
+      else { lastHome.drop(); forgetRemote() }
+      await look()
+      useUI.getState().say('Cleared. Your library and your own files are untouched')
+    } catch (e) { say(e as Error) }
+  }
   return (
     <Group title="Storage">
-      <div className="switch"><span><b>Cache</b><small>{bytes === undefined ? 'Covers and pages kept so they open faster' : `${size(bytes)} of covers and pages, kept so they open faster`}</small></span><button className="btn small" disabled={busy} onClick={clear}>{busy ? 'Clearing' : 'Clear'}</button></div>
+      <Clear title="Saved songs" sure={kept === 1 ? 'Press again to delete the saved song. It needs internet again after that.' : `Press again to delete all ${kept} saved songs. They need internet again after that.`} none={!kept && !sizes?.songs} run={() => clear('songs')}>{kept ? `${plural(kept, 'free song')}${sizes ? `, ${size(sizes.songs)}` : ''}. They start at once and play without internet` : 'Free songs you listen to are kept here, and then play without internet'}</Clear>
+      <Clear title="Pages and covers" sure="Press again to delete the saved pages and covers. They load again when you open them." run={() => clear('pages')}>{sizes ? `${size(sizes.pages)}, kept so they open faster and without internet` : 'Kept so they open faster and without internet'}</Clear>
     </Group>
   )
 }
