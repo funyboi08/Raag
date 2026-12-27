@@ -2,9 +2,9 @@ import { create } from 'zustand'
 import { call, on, platform, ytm } from '../lib/bridge'
 import { load, save } from '../lib/db'
 import { isLive } from '../lib/free'
-import { newer, nowAt, packed, unpacked, type Shared } from '../lib/together'
+import { newer, nowAt, packed, reasons, unpacked, type Shared } from '../lib/together'
 import type { Track } from '../lib/types'
-import { adopt, clock, current, isAppHidden, next, onScreenReturn, others, ownPlayer, placesOf, setBeat, songKey, toggle, usePlayer } from './player'
+import { adopt, autoOf, clock, current, isAppHidden, next, onScreenReturn, others, ownPlayer, placesOf, setBeat, songKey, toggle, usePlayer } from './player'
 import { useSettings } from './settings'
 import { useUI } from './ui'
 
@@ -184,8 +184,8 @@ const leading = () => !partners().length || !shared.by || shared.by === get().me
 const late = () => useSettings.getState().late / 1000
 
 function snapshot(): Shared {
-  const s = usePlayer.getState(), p = packed(s.queue, s.index)
-  return { rev: shared.rev, by: shared.by, index: p.index, queue: p.queue, playing: sounding(), loading: s.status === 'loading', at: clock.at, when: Date.now(), repeat: s.repeat, shuffle: s.shuffle, ...(s.shuffle && { places: placesOf(s.queue.slice(s.index - p.index, s.index - p.index + p.queue.length)) }) }
+  const s = usePlayer.getState(), p = packed(s.queue, s.index), part = s.queue.slice(s.index - p.index, s.index - p.index + p.queue.length)
+  return { rev: shared.rev, by: shared.by, index: p.index, queue: p.queue, playing: sounding(), loading: s.status === 'loading', at: clock.at, when: Date.now(), repeat: s.repeat, shuffle: s.shuffle, ...(s.shuffle && { places: placesOf(part) }), auto: autoOf(part) }
 }
 /** Everything, for a device that has just joined. The others are told only what changed. */
 const full = (): Shared => (shared.by === get().me || !shared.by ? { ...snapshot(), rev: shared.rev, by: get().me } : { ...shared })
@@ -229,7 +229,7 @@ const AWAY = 'YouTube Music stops when the screen is off, unless you have Premiu
 others.rejoin = () => {
   if (!get().held || !partners().length || !shared.playing || !shared.queue?.length) return false
   set({ held: '' })
-  quietly(() => adopt(shared.queue!, shared.index, nowAt(shared, 0) + late(), true, shared.places))
+  quietly(() => adopt(shared.queue!, shared.index, nowAt(shared, 0) + late(), true, shared.places, reasons(shared.auto)))
   if (!leading()) level(shared.at, shared.when)
   return true
 }
@@ -250,7 +250,7 @@ function apply(s: Shared, from: Device) {
   touched = Date.now()
   quietly(() => {
     usePlayer.setState({ repeat: s.repeat === 'all' || s.repeat === 'one' ? s.repeat : 'off', shuffle: !!s.shuffle })
-    adopt(queue, s.index, nowAt(shared, 0) + (s.playing ? late() : 0), !!s.playing, shared.places)
+    adopt(queue, s.index, nowAt(shared, 0) + (s.playing ? late() : 0), !!s.playing, shared.places, reasons(shared.auto))
   })
   if (s.playing && !s.loading) level(shared.at, shared.when)
   for (const id of partners()) if (id !== from.id) post(id, { k: 'state', s: shared })

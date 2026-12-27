@@ -227,7 +227,7 @@ function Finish({ typed, words }: { typed: string; words: string }) {
 function Results({ shelf }: { shelf: Shelf }) {
   const tracks = shelf.items.map(i => i.track).filter((t): t is Track => !!t)
   const cards = shelf.items.filter(i => !i.track)
-  return <section className="shelf">{shelf.title && <h2>{shelf.title}</h2>}{cards.map((c, i) => <CardRow key={i + c.id} card={c} onPick={() => { found(c); useUI.getState().openCard(c) }} />)}{tracks.length > 0 && <TrackList tracks={tracks} onPick={foundSong} />}</section>
+  return <section className="shelf">{shelf.title && <h2>{shelf.title}</h2>}{cards.map((c, i) => <CardRow key={i + c.id} card={c} onPick={() => { found(c); useUI.getState().openCard(c) }} />)}{tracks.length > 0 && <TrackList tracks={tracks} loose onPick={foundSong} />}</section>
 }
 
 function MoodTile({ mood, tone }: { mood: Mood; tone: number }) {

@@ -110,10 +110,11 @@ small { font-size: 13px }
 .row-main > .art { width: 48px }
 .row-main.round > .art { border-radius: 50% }
 .row-text { flex: 1; min-width: 0; display: grid; gap: 1px }
-.row-title, .row-sub, .tile-title, .tile-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block }
+.row-title, .row-sub, .row-why, .tile-title, .tile-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block }
 .keeps { display: inline-grid; vertical-align: -2px; margin-right: 5px; color: var(--accent) }
 .row-title { font-size: 16.500px; font-weight: 500 }
 .row-sub { font-size: 14px; color: var(--text-2) }
+.row-why { font-size: 12.500px; color: var(--text-3) }
 .row-time, .row-number { font-size: 14px; color: var(--text-3); font-variant-numeric: tabular-nums }
 .row-number { width: 24px; text-align: center; display: grid; place-items: center }
 .row.here .row-title, .quick-item.here .row-title { color: var(--accent) }
@@ -126,7 +127,7 @@ small { font-size: 13px }
 /* The song that is playing wears its bars on its cover, so no column moves. */
 .row-main > .bars i { background: #e6b875 } .row-main > .bars { position: absolute; left: calc(var(--pad, 0px) + 17px); z-index: 1 } .row.here .row-main > .art::after { content: ''; position: absolute; inset: 0; background: rgb(0 0 0 / .56) }
 .bars.still i { animation: none; transform: scaleY(.35) }
-:root[data-hidden] :is(.bars i, .icon, .ghost, .wash, .page) { animation-play-state: paused }
+:root[data-hidden] :is(.bars i, .icon, .ghost) { animation-play-state: paused }
 @keyframes bars { from { transform: scaleY(.25) } to { transform: scaleY(1) } }
 
 /* Shelves */

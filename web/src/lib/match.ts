@@ -28,7 +28,7 @@ function overlap(a: Set<string>, b: Set<string>): number {
 }
 
 /** Different recordings of the same song: only fine when both sides say so. */
-const VARIANTS = ['live', 'remix', 'karaoke', 'instrumental', 'cover', 'acoustic', 'slowed', 'reverb', 'lofi', 'unplugged', 'reprise', 'sped', 'mashup', '8d']
+export const VARIANTS = ['live', 'remix', 'karaoke', 'instrumental', 'cover', 'acoustic', 'slowed', 'reverb', 'lofi', 'unplugged', 'reprise', 'sped', 'mashup', '8d']
 
 function variantPenalty(a: string, b: string): number {
   const x = new Set(a.toLowerCase().split(/[^\p{L}\p{N}]+/u)), y = new Set(b.toLowerCase().split(/[^\p{L}\p{N}]+/u))

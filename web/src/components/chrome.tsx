@@ -200,7 +200,7 @@ function Lyrics() {
 }
 
 function UpNext() {
-  const queue = usePlayer(s => s.queue), index = usePlayer(s => s.index), playing = usePlayer(s => s.status === 'playing')
+  const queue = usePlayer(s => s.queue), index = usePlayer(s => s.index), auto = usePlayer(s => s.auto), playing = usePlayer(s => s.status === 'playing')
   const from = Math.max(0, index)
   return (
     <div className="upnext">
@@ -208,7 +208,7 @@ function UpNext() {
         <div key={from + i + t.id} className={cx('row', !i && 'here')}>
           <button type="button" className="row-main" onClick={() => (i ? jump(from + i) : toggle())}>
             <Art url={t.art} seed={t.title} px={44} />
-            <span className="row-text"><span className="row-title">{t.title}</span><span className="row-sub">{t.artist}</span></span>
+            <span className="row-text"><span className="row-title">{t.title}</span><span className="row-sub">{t.artist}</span>{i > 0 && auto[t.id] && <span className="row-why">{auto[t.id]}</span>}</span>
             {!i && <Bars still={!playing} />}
           </button>
           {i > 0 && <IconButton label={`Remove ${t.title} from queue`} icon="close" size={18} onClick={() => dropFromQueue(from + i)} />}

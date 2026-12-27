@@ -2,15 +2,17 @@ import { create } from 'zustand'
 import { sizedArt } from '../lib/art'
 import { call, on, platform, ytm } from '../lib/bridge'
 import { load, save } from '../lib/db'
-import { freeUrl, isLive, moreLike, sourceOf } from '../lib/free'
+import { freeUrl, isLive, sourceOf } from '../lib/free'
 import { savedCopy } from '../lib/match'
 import { mix } from '../lib/shuffle'
 import { away } from '../lib/online'
+import { arrange, session, turnedFrom, type Heard, type Option } from '../lib/taste'
 import { ready, type Card, type Track } from '../lib/types'
 import { quality, useSettings } from './settings'
 import { useLibrary } from './library'
 import { resolve } from './matcher'
-import { canPlay, isKept, keepSong, playsOffline, saved } from './offline'
+import { canPlay, isKept, keepSong, playsOffline } from './offline'
+import { alike, gather, note, smart, useTaste } from './taste'
 import { useUI } from './ui'
 
 export type Repeat = 'off' | 'all' | 'one'
@@ -25,11 +27,13 @@ interface Player {
   repeat: Repeat
   volume: number
   autoplay: boolean
+  /** The songs that Raag added by itself, by their names, with the reason for each. Nobody chose these, so Raag may change them. */
+  auto: Record<string, string>
   /** When to stop: a time, or the end of this song. */
   sleep: number | 'song' | null
 }
 
-export const usePlayer = create<Player>(() => ({ queue: [], index: -1, status: 'idle', ad: false, slow: false, shuffle: false, repeat: 'off', volume: 1, autoplay: true, sleep: null }))
+export const usePlayer = create<Player>(() => ({ queue: [], index: -1, status: 'idle', ad: false, slow: false, shuffle: false, repeat: 'off', volume: 1, autoplay: true, auto: {}, sleep: null }))
 const get = usePlayer.getState, set = usePlayer.setState
 export const current = (s: Player = get()): Track | undefined => s.queue[s.index]
 export const useCurrent = () => usePlayer(current)
@@ -60,12 +64,16 @@ on('ytm.ready', () => { if (!brisk) void ytm('beat', { ms: 5000 }).catch(() => {
 
 /* How many seconds of this song were really heard. Moving about in it does not count, and neither does an ad. */
 export let listened = 0
-let lastTick = 0, asked = false
+let lastTick = 0, asked = false, counted = false, ahead = false
+let hearing: Track | undefined      // The song those seconds belong to.
 function hear(at: number) {
   const now = Date.now(), more = at - clock.at, s = get()
   if (s.status === 'playing' && !s.ad && more > 0 && more < (now - lastTick) / 1000 + 1.5) listened += more
   lastTick = now
   const track = current(s)
+  if (listened >= 10 && !counted && track) { counted = true; useLibrary.getState().played(track) }
+  // Look for the next songs before they are needed, so there is no gap.
+  if (listened >= 20 && !ahead) { ahead = true; if (smart() && s.autoplay && s.repeat === 'off' && others.leads() && fewLeft(s)) void extend(track).catch(() => {}) }
   // Half a minute shows that someone wants this song. Raag then keeps it, if it is free.
   if (listened >= 30 && !asked && track?.free) { asked = true; keepSong(track) }
 }
@@ -86,6 +94,8 @@ export const others = {
 let order: Track[] = []      // The queue before shuffling.
 /** Where each of these songs is in the list's own order. Kept and shared next to a shuffled queue, so shuffle can be turned off again. */
 export const placesOf = (part: Track[]) => { const at = new Map(order.map((t, i) => [t, i])); return part.map((t, i) => at.get(t) ?? 1e6 + i) }
+/** Which of these songs Raag chose, and why. */
+export const autoOf = (part: Track[]) => { const { auto } = get(); return Object.fromEntries(part.flatMap(t => (t.id in auto ? [[t.id, auto[t.id]]] : []))) }
 const inOrder = (queue: Track[], places: unknown): Track[] =>
   Array.isArray(places) && places.length === queue.length && places.every(n => typeof n === 'number') ? queue.map((t, i) => ({ t, n: places[i] as number })).sort((a, b) => a.n - b.n).map(x => x.t) : queue
 let attempt = 0              // Marks a load as stale once a newer one starts.
@@ -165,6 +175,7 @@ function armRetry(track: Track, ms = 4500) {
 function swap(was: Track, now: Track) {
   if (was === now) return
   order = order.map(t => (t === was ? now : t))
+  if (hearing === was) hearing = now
   set(s => ({ queue: s.queue.map(t => (t === was ? now : t)) }))
 }
 
@@ -189,7 +200,8 @@ export function playAll(tracks: Track[], start = 0, from?: Card, mixed = get().s
     queue = [first, ...mix(without(tracks, first), first)]
     index = 0
   }
-  set({ queue, index })
+  set({ queue, index, auto: {} })
+  round++; led = new Map()
   if (from) useLibrary.getState().visited(from)
   skips = 0
   void begin()
@@ -197,8 +209,80 @@ export function playAll(tracks: Track[], start = 0, from?: Card, mixed = get().s
 /** The list with one song taken out, once. */
 const without = (list: Track[], t: Track) => { const i = list.indexOf(t); return i < 0 ? list : [...list.slice(0, i), ...list.slice(i + 1)] }
 
-/** Songs to go on with. Without internet those are the ones on this device. */
-const alike = async (t: Track) => (away() ? mix(saved(), t).slice(0, 50) : t.videoId ? ytm<Track[]>('radio', { videoId: t.videoId }) : moreLike(t))
+/* ---- The songs that Raag adds by itself ---- */
+
+let round = 0      // Goes up with every new queue, so songs that were looked for in an old one stay out.
+let led = new Map<string, Track[]>()      // The songs that led to each automatic song.
+const isAuto = (t: Track, auto = get().auto) => t.id in auto
+const fewLeft = (s: Player) => { const rest = s.queue.slice(s.index + 1); return rest.length < 5 && rest.every(t => isAuto(t, s.auto)) }
+
+/** Notes how the song that played was heard. Each time counts once. */
+function heardOut(end: Heard['end']) {
+  const t = hearing, s = get()
+  hearing = undefined
+  // While Raag is hidden, the player last said a few seconds ago how far it is.
+  if (s.status === 'playing' && !s.ad && t && s.queue.includes(t)) listened += Math.min(5.5, (Date.now() - lastTick) / 1000)
+  if (t) note(t, listened, end, isAuto(t) ? 'auto' : 'me', clock.of, led.get(t.id)?.[0])
+}
+
+/** Puts these in the places of the coming automatic songs, and the rest at the end. Chosen songs stay where they are. */
+function refill(list: Track[], old: Set<Track>, now: Track[]): Track[] {
+  let i = 0
+  return [...list.flatMap(t => (!old.has(t) ? [t] : i < now.length ? [now[i++]] : [])), ...now.slice(i)]
+}
+
+/** Chooses the coming automatic songs again, out of those that are there and these new ones. */
+function choose(more: Option[] = [], stay = 0) {
+  const s = get(), coming = s.queue.slice(s.index + 1), autos = coming.filter(t => isAuto(t, s.auto)), fixed = autos.slice(0, stay), playing = current(s)
+  const have = new Set(s.queue.map(t => t.id)), first = coming.findIndex(t => isAuto(t, s.auto)), lead = [...s.queue.slice(0, s.index + 1), ...coming.slice(0, first < 0 ? coming.length : first), ...fixed]
+  const options = [...autos.slice(stay).map((track, rank) => ({ track, through: led.get(track.id) ?? [], rank })), ...more.filter(o => !have.has(o.track.id))]
+  const picks = arrange(options, { heard: useTaste.getState().heard, liked: useLibrary.getState().liked, now: Date.now(), playing: playing && { track: playing, by: isAuto(playing, s.auto) ? 'auto' : 'me' }, before: lead.slice(-2), turn: lead.filter(t => isAuto(t, s.auto)).length })
+  if (!picks.length && !more.length) return
+  for (const o of more) led.set(o.track.id, o.through)
+  const old = new Set(autos), now = [...fixed, ...picks.map(p => p.track)], auto = { ...s.auto }
+  for (const t of autos) if (!now.includes(t)) delete auto[t.id]
+  for (const p of picks) auto[p.track.id] = p.why || s.auto[p.track.id] || ''
+  order = refill(order, old, now)
+  set({ auto, queue: [...s.queue.slice(0, s.index + 1), ...refill(coming, old, now)] })
+}
+
+/** Adds songs like this one to the queue. Says whether there is anything to go on with. */
+async function extend(like?: Track): Promise<boolean> {
+  const mine = round, clever = smart() && others.leads(), found = clever ? await gather(like) : like ? (await alike(like)).map(track => ({ track, through: [like] })) : []
+  if (mine !== round) return false
+  if (clever) choose(found)
+  else {
+    const have = new Set(get().queue.map(t => t.id)), added = found.map(o => o.track).filter(t => !have.has(t.id))
+    order = [...order, ...added]
+    set(s => ({ queue: [...s.queue, ...added], auto: { ...s.auto, ...Object.fromEntries(added.map(t => [t.id, ''])) } }))
+  }
+  return get().index < get().queue.length - 1
+}
+
+/** After a song was finished or skipped, the coming automatic songs are put in order again. */
+function rethink(skipped: boolean) {
+  if (!smart() || !others.leads()) return
+  const s = get(), next = s.queue[s.index + 1]
+  // The player has the start of the next song ready. That one stays after a finished song, and after a skip while it still fits.
+  const ready = next && isAuto(next, s.auto) ? next : undefined
+  choose([], ready && !skipped ? 1 : 0)
+  if (!skipped) return
+  if (turnedFrom(session(useTaste.getState().heard, Date.now())).size) return void extend().catch(() => {})
+  const now = get(), at = now.queue.indexOf(ready!)
+  if (!ready || at <= now.index + 1 || at > now.index + 3) return
+  const front = (list: Track[], before: Track) => { const rest = without(list, ready), i = rest.indexOf(before); return [...rest.slice(0, i), ready, ...rest.slice(i)] }
+  order = front(order, now.queue[now.index + 1])
+  set({ queue: front(now.queue, now.queue[now.index + 1]) })
+}
+
+/** From a song's menu: this song never comes by itself again, and others like it less often. */
+export function lessLike(track: Track) {
+  note(track, 0, 'less', 'me')
+  const s = get(), playing = current(s)?.id === track.id
+  if (playing) hearing = undefined
+  if (playing && isAuto(track, s.auto)) void next()
+  else rethink(false)
+}
 
 /** Plays one song, then keeps going with songs like it. */
 export async function playSong(track: Track) {
@@ -206,11 +290,7 @@ export async function playSong(track: Track) {
   playAll([track], 0, undefined, false)
   if (!track.videoId && !track.free) return
   try {
-    const more = await alike(track)
-    if (current()?.id !== track.id) return
-    const added = more.filter(t => t.id !== track.id)
-    order = [...order, ...added]
-    set(s => ({ queue: [...s.queue, ...added] }))
+    await extend(track)
   } catch { /* The song itself still plays. */ }
 }
 
@@ -227,9 +307,10 @@ async function begin(at = 0, retrying = false) {
   if (!wanted) return
   cold = false
   loading = true
-  if (!retrying) { clearRetry(true); listened = 0 }
+  if (!retrying || hearing?.id !== wanted.id) { heardOut('left'); hearing = wanted; listened = 0; asked = counted = ahead = false }
+  if (!retrying) clearRetry(true)
   else { clearTimeout(retryTimer); retryTimer = 0 }
-  lastTick = Date.now(); asked = false
+  lastTick = Date.now()
   set({ status: 'loading', ad: false, slow: false })
   tick(at, wanted.duration ?? 0)
   if (away() && !playsOffline(wanted)) { cold = true; return skipOver(`“${wanted.title}” needs internet`, false) }
@@ -262,7 +343,6 @@ async function begin(at = 0, retrying = false) {
       return
     }
     loading = false
-    useLibrary.getState().played(track)
     announce()
     const following = get().queue[get().index + 1]
     if (following && !ready(following) && !following.missing && !away()) {
@@ -333,6 +413,8 @@ export function toggle() {
 }
 
 export async function next(auto = false) {
+  heardOut(auto ? 'done' : 'skip')
+  rethink(!auto)
   const s = get()
   if (auto && s.sleep === 'song') { set({ sleep: null, status: 'paused' }); tick(0, clock.of); cold = true; others.acted(); return announce() }
   if (auto && s.repeat === 'one') return void begin()
@@ -340,15 +422,13 @@ export async function next(auto = false) {
   if (on >= 0) { set({ index: on }); return void begin() }
   if (s.repeat === 'all') {
     // Every round gets a new order, which does not begin with the song that just ended.
-    const queue = s.shuffle ? mix(s.queue, current(s)) : s.queue, first = near(-1, 1, queue)
+    const queue = s.shuffle ? blend(s.queue, current(s)) : s.queue, first = near(-1, 1, queue)
     if (first >= 0) { set({ queue, index: first }); return void begin() }
   }
   const last = current(s)
   if (s.autoplay && last && (last.videoId || last.free || away())) {
     try {
-      const have = new Set(s.queue.map(t => t.id))
-      const more = (await alike(last)).filter(t => !have.has(t.id))
-      if (more.length) { order = [...order, ...more]; set({ queue: [...s.queue, ...more], index: s.index + 1 }); return void begin() }
+      if (await extend(last)) { set({ index: s.index + 1 }); return void begin() }
     } catch { /* Fall through and stop. */ }
   }
   set({ status: 'paused' }); tick(0, clock.of); cold = true
@@ -400,6 +480,9 @@ function drowse() {
   setTimeout(() => send(get().volume), 600)
 }
 
+/** Mixes the songs someone chose. The ones Raag chose keep the order it gave them. */
+const blend = (list: Track[], last?: Track) => { const own = smart() ? list.filter(t => !isAuto(t)) : list; return [...mix(own, last), ...(own === list ? [] : list.filter(t => isAuto(t)))] }
+
 /** One switch for all of Raag. It never starts, stops or changes the song that plays. */
 export function toggleShuffle() {
   const s = get(), now = current(s)
@@ -411,7 +494,7 @@ export function toggleShuffle() {
   }
   // The song that plays goes on, and so does everything before it. Only what comes next is mixed.
   order = s.queue
-  set({ shuffle: true, queue: [...s.queue.slice(0, s.index + 1), ...mix(s.queue.slice(s.index + 1), now)] })
+  set({ shuffle: true, queue: [...s.queue.slice(0, s.index + 1), ...blend(s.queue.slice(s.index + 1), now)] })
 }
 
 export const cycleRepeat = () => set(s => ({ repeat: s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off' }))
@@ -419,6 +502,10 @@ export const cycleRepeat = () => set(s => ({ repeat: s.repeat === 'off' ? 'all' 
 export function playNext(track: Track) {
   const now = current()
   if (!now) return playAll([track])
+  // It is chosen from here on, so it does not come a second time by itself.
+  const s = get(), later = isAuto(track) ? s.queue.findIndex((t, i) => i > s.index && t.id === track.id) : -1
+  if (later >= 0) dropFromQueue(later)
+  if (now.id !== track.id) set(({ auto: { [track.id]: _, ...auto } }) => ({ auto }))
   const added = { ...track }, at = order.indexOf(now)      // A song can be in the list twice. Each has to be found again.
   order = [...order.slice(0, at + 1), added, ...order.slice(at + 1)]
   set(s => ({ queue: [...s.queue.slice(0, s.index + 1), added, ...s.queue.slice(s.index + 1)] }))
@@ -434,12 +521,13 @@ export function dropFromQueue(index: number) {
 export const songKey = (t?: Track) => (t ? `${t.title}|${t.artist}` : '')
 
 /** Takes over a queue from another device: to play it now, or to have it ready where it was left. */
-export function adopt(theirs: Track[], index: number, at: number, play: boolean, places?: unknown) {
+export function adopt(theirs: Track[], index: number, at: number, play: boolean, places?: unknown, auto: Record<string, string> = {}) {
   // Keep what this device already knows about these songs, such as its own copy of a file.
   const known = new Map(get().queue.map(t => [songKey(t), t])), queue = theirs.map(t => known.get(songKey(t)) ?? t)
   const now = current(), same = !cold && get().status !== 'idle' && !!now && songKey(now) === songKey(queue[index])
   order = inOrder(queue, places)
-  skips = 0
+  skips = 0; round++
+  set({ auto })
   if (same) {
     const on = get().status === 'playing' || get().status === 'loading'
     set({ queue, index })
@@ -590,20 +678,20 @@ usePlayer.subscribe((s, b) => {
     if (queue !== stored.queue || index < stored.from || (index > stored.from + LONG - 100 && stored.from + LONG < queue.length)) {
       stored = { queue, from: Math.max(0, index - 50), id: Date.now() }
       const part = queue.slice(stored.from, stored.from + LONG)
-      void save('player', { ...place(), id: stored.id, queue: part, places: shuffle ? placesOf(part) : undefined })
+      void save('player', { ...place(), id: stored.id, queue: part, places: shuffle ? placesOf(part) : undefined, auto: autoOf(part) })
     }
     void save('place', { ...place(), of: stored.id })
   }, 800)
 })
 
 export async function restorePlayer() {
-  const [p, last] = await Promise.all([load<Place & { queue: Track[]; id?: number; places?: number[] }>('player'), load<Place & { of: number }>('place')])
+  const [p, last] = await Promise.all([load<Place & { queue: Track[]; id?: number; places?: number[]; auto?: Record<string, string> }>('player'), load<Place & { of: number }>('place')])
   if (!p || get().queue.length) return
   const { index, at, repeat, volume, autoplay, shuffle } = last && last.of === p.id && p.queue[last.index] ? last : p
   order = inOrder(p.queue, p.places)
   stored = { queue: p.queue, from: 0, id: p.id ?? 0 }
   cold = true
-  set({ queue: p.queue, index, repeat, volume, autoplay, shuffle: !!shuffle, status: p.queue.length ? 'paused' : 'idle' })
+  set({ queue: p.queue, auto: p.auto ?? {}, index, repeat, volume, autoplay, shuffle: !!shuffle, status: p.queue.length ? 'paused' : 'idle' })
   tick(at ?? 0, current()?.duration ?? 0)
   if (volume !== 1) setVolume(volume)
   makeReady()

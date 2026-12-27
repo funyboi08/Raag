@@ -63,7 +63,7 @@ export function audiusTracks(list: any): Track[] {
     // Leave out what has to be bought or unlocked, and mixes that run for an hour.
     if (!isFree(free) || !t.title || t.is_streamable === false || t.is_stream_gated || t.is_delete || t.access?.stream === false || t.duration < 30 || t.duration > 1200) return []
     const art = t.artwork?.['480x480']
-    return [{ id: free, free, title: text(t.title), artist: text(t.user?.name), album: 'Audius', duration: Number(t.duration) || undefined, art: typeof art === 'string' && art.startsWith('https://') ? art : undefined }]
+    return [{ id: free, free, title: text(t.title), artist: text(t.user?.name), album: 'Audius', duration: Number(t.duration) || undefined, art: typeof art === 'string' && art.startsWith('https://') ? art : undefined, ...((t.genre || t.mood) && { kind: `${text(t.genre)}|${text(t.mood)}` }) }]
   })
 }
 export const audiusSearch = async (query: string) => audiusTracks((await read<any>(`${AUDIUS}search?query=${encodeURIComponent(query)}&limit=30`)).data)

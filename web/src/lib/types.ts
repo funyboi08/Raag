@@ -21,6 +21,8 @@ export interface Track {
   saved?: boolean
   artistId?: string
   albumId?: string
+  /** What Audius says about a song: its genre and its mood, with a bar between them. */
+  kind?: string
 }
 
 /** True when it is known what to play for this song. */

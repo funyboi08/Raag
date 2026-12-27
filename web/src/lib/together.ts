@@ -19,6 +19,8 @@ export interface Shared {
   queue?: Track[]
   /** With shuffle on: where each song is in the list's own order. Raag 1.6 does not send it. */
   places?: number[]
+  /** The songs that Raag chose, by their names, with the reasons. Raag 1.6 does not send it. */
+  auto?: Record<string, string>
 }
 
 /** Two people can press a button at the same moment. Both devices then settle on the same one. */
@@ -41,6 +43,8 @@ export function packed(queue: Track[], index: number): { queue: Track[]; index: 
   }
 }
 
+/** Reads those reasons from another device. */
+export const reasons = (v: unknown): Record<string, string> => (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).slice(0, WINDOW).flatMap(([id, why]) => (typeof why === 'string' ? [[id, why.slice(0, 120)]] : []))) : {})
 const text = (v: unknown, most = 400) => (typeof v === 'string' ? v.slice(0, most) : undefined)
 const number = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 /** Reads a queue that came from another device, and trusts nothing about its shape. */

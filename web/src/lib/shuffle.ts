@@ -1,7 +1,7 @@
 import type { Track } from './types'
 
 /** The first name in an artist line, so “Arijit Singh & Shreya Ghoshal” counts as Arijit Singh. */
-export const leadArtist = (t: Track) => t.artist.split(/,|&|·| x | feat\.? | ft\.? /i)[0].trim().toLowerCase()
+export const leadArtist = (t: Pick<Track, 'artist'>) => t.artist.split(/,|&|·| x | feat\.? | ft\.? /i)[0].trim().toLowerCase()
 
 /**
  * Shuffles songs. Two by one artist only follow each other when the list leaves no other way.

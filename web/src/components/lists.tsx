@@ -6,6 +6,7 @@ import { useAway } from '../lib/online'
 import { useLibrary } from '../store/library'
 import { isKept, playsOffline } from '../store/offline'
 import { playAll, playSong, usePlayer } from '../store/player'
+import { smart } from '../store/taste'
 import { useUI } from '../store/ui'
 import { Art, Bars, cx, IconButton, placeIcon } from './bits'
 import { Icon } from './Icon'
@@ -36,7 +37,7 @@ export const Row = memo(function Row({ track, onPlay, onMenu, number, plain, sub
 const ROW = 64
 
 /** Draws only the rows near the viewport, so a 5,000-song list scrolls like a short one. */
-export function TrackList({ tracks, from, playlistId, plain, sub, onEnd, onPick }: { tracks: Track[]; sub?(t: Track): string; from?: Card; playlistId?: string; plain?: boolean; onEnd?(): void; onPick?(t: Track): void }) {
+export function TrackList({ tracks, from, playlistId, plain, sub, onEnd, onPick, loose }: { tracks: Track[]; /** Search results: not a list to play through once Raag knows what fits. */ loose?: boolean; sub?(t: Track): string; from?: Card; playlistId?: string; plain?: boolean; onEnd?(): void; onPick?(t: Track): void }) {
   const box = useRef<HTMLDivElement>(null)
   const [range, setRange] = useState<[number, number]>([0, 24])
   const end = useRef(onEnd)
@@ -64,7 +65,7 @@ export function TrackList({ tracks, from, playlistId, plain, sub, onEnd, onPick 
       <div style={{ transform: `translateY(${range[0] * ROW}px)` }}>
         {tracks.slice(range[0], range[1]).map((t, i) => {
           const index = range[0] + i
-          return <Row key={index + t.id} track={t} number={index + 1} plain={plain} sub={sub?.(t)} onPlay={() => { onPick?.(t); playAll(tracks, index, from) }} onMenu={() => useUI.getState().set({ sheet: { name: 'track', track: t, playlistId, index } })} />
+          return <Row key={index + t.id} track={t} number={index + 1} plain={plain} sub={sub?.(t)} onPlay={() => { onPick?.(t); if (loose && smart()) void playSong(t); else playAll(tracks, index, from) }} onMenu={() => useUI.getState().set({ sheet: { name: 'track', track: t, playlistId, index } })} />
         })}
       </div>
     </div>

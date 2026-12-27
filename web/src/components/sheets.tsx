@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { call, on, platform } from '../lib/bridge'
 import { draggable, heading, phone, Slide, stretch } from '../lib/motion'
+import { isLive } from '../lib/free'
 import { importedTrack, readLink } from '../lib/importers'
 import { later } from '../lib/later'
 import type { ImportedList, Service, Track } from '../lib/types'
 import { useLibrary } from '../store/library'
 import { matchPlaylist } from '../store/matcher'
-import { playNext, playSong, sleepAfterSong, sleepIn, stayAwake, usePlayer } from '../store/player'
+import { lessLike, playNext, playSong, sleepAfterSong, sleepIn, stayAwake, usePlayer } from '../store/player'
 import { onMobileData, useAbout, useSettings } from '../store/settings'
 import { useUI, type Sheet } from '../store/ui'
 import { Art, IconButton } from './bits'
@@ -88,7 +89,7 @@ export const openService = (service: Service) => call('service.open', { service 
 
 function TrackMenu({ track, playlistId, index }: { track: Track; playlistId?: string; index?: number }) {
   const ui = useUI.getState(), close = () => ui.set({ sheet: null })
-  const liked = useLibrary(s => s.liked.some(t => t.id === track.id)), ytmApp = useAbout(s => s.ytmApp)
+  const liked = useLibrary(s => s.liked.some(t => t.id === track.id)), ytmApp = useAbout(s => s.ytmApp), smart = useSettings(s => s.smart)
   const act = (fn: () => void) => () => { close(); fn() }
   return (
     <>
@@ -97,6 +98,7 @@ function TrackMenu({ track, playlistId, index }: { track: Track; playlistId?: st
       <Item icon="plus" onClick={() => ui.set({ sheet: { name: 'addTo', tracks: [track] } })}>Add to playlist</Item>
       <Item icon="queue" onClick={act(() => { playNext(track); ui.say('Playing next') })}>Play next</Item>
       {(track.videoId || track.free?.startsWith('audius:')) && <Item icon="radio" onClick={act(() => void playSong(track))}>Play songs like this</Item>}
+      {smart && !isLive(track) && <Item icon="less" onClick={act(() => { lessLike(track); ui.say('Raag will choose less like this') })}>Less like this</Item>}
       {track.videoId && ytmApp && <Item icon="download" onClick={act(() => void call('ytm.app', { videoId: track.videoId }).catch(e => ui.say(e.message)))}>Download in the YouTube Music app</Item>}
       {track.albumId && <Item icon="library" onClick={() => ui.go({ name: 'collection', id: track.albumId!, kind: 'album', title: track.album ?? 'Album', art: track.art })}>Go to album</Item>}
       {track.artistId && <Item icon="user" onClick={() => ui.go({ name: 'collection', id: track.artistId!, kind: 'artist', title: track.artist })}>Go to artist</Item>}

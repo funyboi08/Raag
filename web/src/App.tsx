@@ -11,6 +11,7 @@ import { Screen } from './screens'
 import { useLibrary } from './store/library'
 import { restoreLink } from './store/link'
 import { next, previous, restorePlayer, toggle } from './store/player'
+import { restoreTaste } from './store/taste'
 import { applyTheme, useAbout, useSettings, type About } from './store/settings'
 import { useUI, type Route } from './store/ui'
 
@@ -56,6 +57,7 @@ export function App() {
   const glass = useSettings(s => s.glass)
   useEffect(() => {
     const ready = useLibrary.getState().restore().then(restorePlayer)
+    void restoreTaste().catch(() => {})
     void ready.catch(() => {}).then(restoreLink)
     // Android keeps its splash screen up until the page has its songs, or for a second if they are slow.
     if (platform === 'android') void Promise.race([ready.catch(() => {}), new Promise(r => setTimeout(r, 1000))]).then(() => requestAnimationFrame(() => requestAnimationFrame(() => void call('drawn'))))

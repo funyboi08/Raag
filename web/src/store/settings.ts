@@ -18,6 +18,8 @@ export interface Settings {
   link: boolean
   /** Have the song you last played on another device ready here. */
   pickUp: boolean
+  /** When a queue ends, choose what comes next by what was finished and skipped here. */
+  smart: boolean
   /** How much later than others this device is heard, in milliseconds. Bluetooth adds some. */
   late: number
 }
@@ -26,7 +28,7 @@ export interface Settings {
 export interface About { version: string; equaliser: boolean; ytmApp: boolean }
 
 const KEY = 'raag.settings'     // public/theme.js reads this too, before the first paint.
-const FIRST: Settings = { theme: 'system', glass: 'auto', wifi: 'auto', mobile: 'auto', saver: false, wifiDownloads: true, savedCopies: false, link: false, pickUp: false, late: 0 }
+const FIRST: Settings = { theme: 'system', glass: 'auto', wifi: 'auto', mobile: 'auto', saver: false, wifiDownloads: true, savedCopies: false, link: false, pickUp: false, smart: true, late: 0 }
 function read(): Settings { try { return { ...FIRST, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { return FIRST } }
 
 export const useSettings = create<Settings>(() => read())

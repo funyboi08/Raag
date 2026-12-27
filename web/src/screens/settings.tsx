@@ -12,6 +12,7 @@ import { plural } from '../lib/text'
 import { useLibrary } from '../store/library'
 import { current, usePlayer } from '../store/player'
 import { useLink, useOutputs } from '../store/link'
+import { forgetTaste, useTaste } from '../store/taste'
 import { change, onMobileData, useAbout, useSettings, type Quality, type Settings } from '../store/settings'
 import { useUI } from '../store/ui'
 import { AddFolder, Back, signIn } from './parts'
@@ -19,8 +20,8 @@ import { AddFolder, Back, signIn } from './parts'
 const say = (e: Error) => useUI.getState().say(e.message)
 const phone = platform === 'android'
 
-function Switch({ title, children, on, set }: { title: string; children: ReactNode; on: boolean; set(on: boolean): void }) {
-  return <label className="switch"><span><b>{title}</b><small>{children}</small></span><input type="checkbox" role="switch" checked={on} onChange={e => set(e.target.checked)} /></label>
+function Switch({ title, children, on, set, disabled }: { title: string; children: ReactNode; on: boolean; set(on: boolean): void; disabled?: boolean }) {
+  return <label className="switch"><span><b>{title}</b><small>{children}</small></span><input type="checkbox" role="switch" checked={on} disabled={disabled} onChange={e => set(e.target.checked)} /></label>
 }
 
 function Go({ title, children, onClick, icon = 'right' }: { title: string; children?: ReactNode; onClick(): void; icon?: string }) {
@@ -95,6 +96,8 @@ export function SettingsPage() {
 
       <Group title="Playback">
         <Switch title="Keep playing" on={autoplay} set={v => usePlayer.setState({ autoplay: v })}>When a queue ends, continue with similar songs</Switch>
+        <Switch title="Smart next song" on={s.smart} disabled={!autoplay} set={smart => change({ smart })}>{autoplay ? 'Choose those songs by what you finish, skip and like' : 'Works when Keep playing is on'}</Switch>
+        <Taste />
         <Switch title="Play saved copies" on={s.savedCopies} set={savedCopies => change({ savedCopies })}>When a song is also saved on this {phone ? 'phone' : 'Mac'}, play that copy. It uses no data{phone && ' and keeps playing in the background'}.</Switch>
         {phone && <p className="note">{a.premium
           ? 'Your account has YouTube Premium, so its songs keep playing when you leave Raag or turn the screen off.'
@@ -128,11 +131,16 @@ export function SettingsPage() {
 const size = (bytes: number) => (bytes < 1e6 ? 'Less than 1 MB' : bytes < 1e9 ? `${Math.round(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`)
 
 /** Asks once more before it deletes anything, and forgets the question after a few seconds. */
-function Clear({ title, children, sure, none, run }: { title: string; children: string; sure: string; none?: boolean; run(): Promise<void> }) {
+function Clear({ title, children, sure, none, word = 'Clear', run }: { title: string; children: string; sure: string; none?: boolean; word?: string; run(): Promise<void> | void }) {
   const [step, setStep] = useState<'' | 'sure' | 'busy'>('')
   useEffect(() => { if (step !== 'sure') return; const t = setTimeout(() => setStep(''), 6000); return () => clearTimeout(t) }, [step])
   const press = async () => { if (step !== 'sure') return setStep('sure'); setStep('busy'); await run(); setStep('') }
-  return <div className="switch"><span><b>{title}</b><small role={step === 'sure' ? 'alert' : undefined}>{step === 'sure' ? sure : children}</small></span><button className={cx('btn small', step === 'sure' && 'primary')} aria-label={`Clear ${title.toLowerCase()}`} disabled={none || step === 'busy'} onClick={press}>{step === 'busy' ? 'Clearing' : step === 'sure' ? 'Delete' : 'Clear'}</button></div>
+  return <div className="switch"><span><b>{title}</b><small role={step === 'sure' ? 'alert' : undefined}>{step === 'sure' ? sure : children}</small></span><button className={cx('btn small', step === 'sure' && 'primary')} aria-label={word === 'Clear' ? `Clear ${title.toLowerCase()}` : title} disabled={none || step === 'busy'} onClick={press}>{step === 'busy' ? 'Clearing' : step === 'sure' ? 'Delete' : word}</button></div>
+}
+
+function Taste() {
+  const n = useTaste(s => s.heard.length)
+  return <Clear title="Forget my taste" word="Forget" none={!n} sure="Press again to delete what Raag has learned from your listening. Your library stays." run={() => { forgetTaste(); useUI.getState().say('Forgotten. Your library is untouched') }}>{n ? `Learned from ${plural(n, 'play')}. It stays on this ${phone ? 'phone' : 'Mac'}` : `Nothing learned yet. It stays on this ${phone ? 'phone' : 'Mac'}`}</Clear>
 }
 
 function Storage() {
@@ -150,7 +158,7 @@ function Storage() {
   }
   return (
     <Group title="Storage">
-      <Clear title="Saved songs" sure={kept === 1 ? 'Press again to delete the saved song. It needs internet again after that.' : `Press again to delete all ${kept} saved songs. They need internet again after that.`} none={!kept && !sizes?.songs} run={() => clear('songs')}>{kept ? `${plural(kept, 'free song')}${sizes ? `, ${size(sizes.songs)}` : ''}. They start at once and play without internet` : 'Free songs you listen to are kept here, and then play without internet'}</Clear>
+      <Clear title="Saved songs" sure={!kept ? 'Press again to delete the songs that were not saved completely.' : kept === 1 ? 'Press again to delete the saved song. It needs internet again after that.' : `Press again to delete all ${kept} saved songs. They need internet again after that.`} none={!kept && !sizes?.songs} run={() => clear('songs')}>{kept ? `${plural(kept, 'free song')}${sizes ? `, ${size(sizes.songs)}` : ''}. They start at once and play without internet` : 'Free songs you listen to are kept here, and then play without internet'}</Clear>
       <Clear title="Pages and covers" sure="Press again to delete the saved pages and covers. They load again when you open them." run={() => clear('pages')}>{sizes ? `${size(sizes.pages)}, kept so they open faster and without internet` : 'Kept so they open faster and without internet'}</Clear>
     </Group>
   )
