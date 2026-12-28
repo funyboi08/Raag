@@ -3,7 +3,7 @@ import { pigment, sizedArt } from '../lib/art'
 import { platform } from '../lib/bridge'
 import { drawn } from '../lib/cover'
 import { useAway } from '../lib/online'
-import { pages, shorter } from '../lib/pages'
+import { pages, shorter, inside } from '../lib/pages'
 import { saving } from '../store/settings'
 import { Icon } from './Icon'
 
@@ -78,7 +78,7 @@ function atTop(fn: () => void) {
 }
 
 function keepPage(key: string, v: any) {
-  if (v?.next && v.tracks?.length < (long.get(key) ?? 0)) return
+  if (v?.next && (inside(v)?.length ?? 0) < (long.get(key) ?? 0)) return
   written.add(key)
   void pages.write(key, v)
 }
@@ -92,7 +92,7 @@ function ask(key: string, fetcher: () => Promise<unknown>, keep: boolean): Promi
     const had = cache.get(key) as any
     const put = () => { if (born !== age) return; old.delete(key); if (had === undefined || JSON.stringify(had) !== JSON.stringify(v)) cache.set(key, v); tell(key) }
     if (had === undefined) put(); else atTop(put)
-    if (shorter(v, had)) long.set(key, had.tracks.length)
+    if (shorter(v, had)) long.set(key, inside(had)!.length)
     if (keep) keepPage(key, v)
   }).finally(() => { if (asking.get(key) === p) asking.delete(key) })
   asking.set(key, p)

@@ -16,16 +16,22 @@ export function install() {
   let now = { id: '', at: 0, of: 0, on: false }
   setInterval(() => { if (!now.on) return; now.at += 0.5; emit('ytm.time', { at: now.at, of: now.of, videoId: now.id }); if (now.at >= now.of) { now.on = false; emit('ytm.state', { state: 'ended', ad: false, videoId: now.id }) } }, 500)
   const state = (s: string) => emit('ytm.state', { state: s, ad: false, videoId: now.id })
+  const here = new Map<string, Track>(), held = () => emit('ytm.held', { sure: true, songs: [...here.values()].map(track => ({ track, state: 'here' })) })
   const answer = (m: string, p: any): any => {
     switch (m) {
-      case 'status': return new URLSearchParams(location.search).has('devices') ? { signedIn: true, name: 'Example', photo: '', premium: true, id: 'example' } : { signedIn: false, name: '', photo: '', premium: false, id: '' }
+      case 'status': return new URLSearchParams(location.search).has('devices') ? { signedIn: true, name: 'Example', photo: '', premium: true, keeps: true, id: 'example' } : { signedIn: false, name: '', photo: '', premium: false, id: '' }
       case 'home': return { shelves: home }
-      case 'search': return film(p.query) ?? [{ title: 'Songs', layout: 'songs', items: tracks.slice(0, 20).map(song) }]
+      case 'search': return film(p.query) ?? [{ title: 'Songs', layout: 'songs', items: tracks.slice(0, 20).map(song), next: '1' }]
       case 'suggest': { const q = p.query.toLowerCase(); return { words: NAMES.filter(n => n.toLowerCase().includes(q)).map(n => n.toLowerCase()).slice(0, 5), items: tracks.filter(t => t.title.toLowerCase().includes(q)).slice(0, 4).map(song) } }
       case 'moods': return ['Romance', 'Feel good', 'Party', 'Relax', 'Commute', 'Focus', 'Sleep', 'Monsoon', 'Country & Americana', 'Hindustani classical', 'Dance & electronic', 'Indie'].map(title => ({ title, color: '#fff', id: 'm' + title }))
       case 'mood': return home.slice(1)
       case 'moodCovers': return ['#c96f4a', '#7a86c9', '#d9b45b', '#6fa58c'].map((c, i) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="${c}"/><circle cx="${(p.id.length * 2 + i) % 9}" cy="5" r="3" fill="#fff8"/><text y="8" font-size="1">${p.id.replace(/&/g, 'and')}</text></svg>`)}`)
       case 'library': return cards(3).slice(0, 3).map((c, i) => ({ ...c, id: `VLown${i}`, own: i < 2 }))
+      case 'mine': return p.what === 'artists' ? { items: cards(4, 'artist') } : p.what === 'albums' ? { items: [] } : { items: tracks.slice(0, 25).map(song), next: '1' }
+      case 'part': return { items: tracks.slice(25 * p.next, 25 * p.next + 25).map(song), next: p.next < 6 ? String(+p.next + 1) : undefined }
+      case 'keep': return new Promise(done => setTimeout(() => { here.set(p.videoId, tracks.find(t => t.videoId === p.videoId)!); held(); done(true) }, 900))
+      case 'unkeep': for (const id of p.videoIds) here.delete(id); held(); return null
+      case 'room': return here.size * 6_400_000
       case 'add': return p.videoIds.length
       case 'make': return 'PLnew'
       case 'collection': return { id: p.id, own: p.id.startsWith('VLown') || undefined, kind: 'playlist', title: 'Stand-in playlist', subtitle: 'Example Artist', detail: 'Album, 2026', tracks, shelves: [] }
@@ -57,10 +63,10 @@ export function install() {
     'link.start': () => setTimeout(devices, 300),
     'link.connect': () => { Object.assign(other, { asking: 'them', code: '4821' }); devices(); setTimeout(() => { Object.assign(other, { asking: '', code: '', known: true, on: true }); devices(); emit('link.message', { id: other.id, offset: 0, data: { k: 'last', queue: tracks.slice(4, 30), index: 2, at: 83, when: Date.now(), playing: true } }) }, 2500) },
   }
-  useWebStandIn((id, method, params) => setTimeout(() => {
+  useWebStandIn((id, method, params) => setTimeout(async () => {
     shellDoes[method]?.(params)
     const shell: Record<string, unknown> = { 'device.list': [], about: { version: '1.5', equaliser: true, ytmApp: true }, 'cache.size': { songs: 31e6, pages: 48e6 }, 'songs.have': params?.ids, outputs }
-    const m = method === 'ytm' ? answer(params.method, params.params) : shell[method] ?? null
+    const m = method === 'ytm' ? await answer(params.method, params.params) : shell[method] ?? null
     ;(window as any).__raagEmit(JSON.stringify({ type: 'reply', id, ok: true, result: m }))
   }, 60))
 }

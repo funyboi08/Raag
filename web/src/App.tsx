@@ -3,6 +3,7 @@ import { MiniPlayer, NowPlaying, SideBar, TabBar } from './components/chrome'
 import { cx, forgetRemote } from './components/bits'
 import { Sheets } from './components/sheets'
 import { call, on, platform, ytm } from './lib/bridge'
+import { readAhead } from './lib/ahead'
 import { lastAccount, lastHome, newAccount, remember } from './lib/lastHome'
 import { away, useAway } from './lib/online'
 import { keepPace, setPace } from './lib/pace'
@@ -18,14 +19,16 @@ import { useUI, type Route } from './store/ui'
 
 /** YouTube Music cannot say who is signed in without internet. A wrong answer would drop the saved pages, so it is not even asked. */
 const unsure = () => useUI.setState(u => ({ account: { ...u.account, ...(!u.account.ready && away() && lastAccount()), failed: true } }))
+let ahead = 0
 async function refreshAccount() {
   if (away()) return unsure()
   try {
-    const s = await ytm<{ signedIn: boolean; name: string; photo: string; premium: boolean; id: string }>('status')
+    const s = await ytm<{ signedIn: boolean; name: string; photo: string; premium: boolean; keeps?: boolean; id: string }>('status')
     if (away()) return unsure()
     const a = useUI.getState().account
     useUI.setState({ account: { ready: true, failed: false, ...s } })
     remember(s)
+    if (s.signedIn) { clearTimeout(ahead); ahead = window.setTimeout(() => void readAhead(), 20_000) }
     // Another account, or none: also when the sign-in ran out while Raag was closed.
     const other = (!s.signedIn || !!s.id) && newAccount(s.signedIn ? s.id : '')
     if (other || (a.ready && s.signedIn !== a.signedIn)) { lastHome.drop(); useLibrary.getState().leaveAccount(); forgetRemote() }
@@ -81,7 +84,8 @@ export function App() {
     return () => { off.forEach(fn => fn()); removeEventListener('keydown', keys); clearInterval(hour) }
   }, [])
   useEffect(() => {
-    if (glass !== 'auto') return setPace(glass === 'simple')
+    // A phone draws up to 120 pictures a second, and a live blur takes half of the time it has for each.
+    if (glass !== 'auto' || platform === 'android') return setPace(glass !== 'full')
     setPace(false)
     if (platform !== 'web') return keepPace(document.getElementById('scroller')!)
   }, [glass])

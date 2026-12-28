@@ -35,8 +35,12 @@ export const pages = {
   size: async () => ((await run<number[]>(['sizes'], 'readonly', tx => tx.objectStore('sizes').getAll())) ?? []).reduce((sum, n) => sum + n, 0),
 }
 
+/** The songs of a page, or whatever else it lists. */
+export const inside = (v: any): { id: string }[] | undefined => [v?.tracks, v?.items].find(Array.isArray)
+
 /** A long list comes in parts. The first part alone must not replace a longer saved copy that begins the same way. */
 export function shorter(fresh: any, saved: any): boolean {
-  if (!fresh?.next || !Array.isArray(fresh.tracks) || !Array.isArray(saved?.tracks) || saved.tracks.length <= fresh.tracks.length) return false
-  return fresh.tracks.every((t: { id: string }, i: number) => t.id === saved.tracks[i].id)
+  const now = inside(fresh), was = inside(saved)
+  if (!fresh?.next || !now || !was || was.length <= now.length) return false
+  return now.every((t, i) => t.id === was[i].id)
 }

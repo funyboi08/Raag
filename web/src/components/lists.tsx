@@ -36,36 +36,54 @@ export const Row = memo(function Row({ track, onPlay, onMenu, number, plain, sub
 
 const ROW = 64
 
+interface Act { play(i: number): void; menu(i: number): void }
+/** One song of a long list. What its buttons do comes from `act`, which never changes, so scrolling draws only the rows that are new. */
+const ListRow = memo(function ListRow({ track, index, plain, sub, act }: { track: Track; index: number; plain?: boolean; sub?: string; act: Act }) {
+  return <Row track={track} number={index + 1} plain={plain} sub={sub} onPlay={() => act.play(index)} onMenu={() => act.menu(index)} />
+})
+/** The rows change this many at a time, not one by one. */
+const STEP = 6
+
 /** Draws only the rows near the viewport, so a 5,000-song list scrolls like a short one. */
 export function TrackList({ tracks, from, playlistId, plain, sub, onEnd, onPick, loose }: { tracks: Track[]; /** Search results: not a list to play through once Raag knows what fits. */ loose?: boolean; sub?(t: Track): string; from?: Card; playlistId?: string; plain?: boolean; onEnd?(): void; onPick?(t: Track): void }) {
   const box = useRef<HTMLDivElement>(null)
   const [range, setRange] = useState<[number, number]>([0, 24])
   const end = useRef(onEnd)
   end.current = onEnd
+  const now = useRef<Act>(undefined), [act] = useState<Act>(() => ({ play: i => now.current!.play(i), menu: i => now.current!.menu(i) }))
+  now.current = {
+    play: i => { const t = tracks[i]; onPick?.(t); if (loose && smart()) void playSong(t); else playAll(tracks, i, from) },
+    menu: i => useUI.getState().set({ sheet: { name: 'track', track: tracks[i], playlistId, index: i } }),
+  }
   useLayoutEffect(() => {
     const view = document.getElementById('scroller')
     if (!view) return
-    let frame = 0
+    // Where the list begins in the page, and how much of it shows. Asking for that while scrolling makes the browser lay the page out again.
+    let frame = 0, start = 0, height = 0
+    const place = () => { if (box.current) { start = box.current.getBoundingClientRect().top - view.getBoundingClientRect().top + view.scrollTop; height = view.clientHeight } }
     const measure = () => {
       frame = 0
       if (!box.current) return
-      const top = view.getBoundingClientRect().top - box.current.getBoundingClientRect().top
-      const a = Math.max(0, Math.floor(top / ROW) - 8), b = Math.min(tracks.length, Math.ceil((top + view.clientHeight) / ROW) + 8)
+      const top = view.scrollTop - start
+      const a = Math.max(0, Math.floor(top / ROW / STEP) * STEP - 8), b = Math.min(tracks.length, Math.ceil((top + height) / ROW / STEP) * STEP + 8)
       setRange(r => (r[0] === a && r[1] === b ? r : [a, Math.max(a, b)]))
       if (b >= tracks.length) end.current?.()
     }
     const ask = () => { frame ||= requestAnimationFrame(measure) }
-    measure()
+    place(); measure()
+    // What stands above the list can grow or go away.
+    const moved = new ResizeObserver(() => { place(); ask() })
+    moved.observe(view)
+    for (let e: HTMLElement | null = box.current; e && e !== view; e = e.parentElement) for (const x of e.parentElement?.children ?? []) if (x !== view) moved.observe(x)
     view.addEventListener('scroll', ask, { passive: true })
-    addEventListener('resize', ask)
-    return () => { view.removeEventListener('scroll', ask); removeEventListener('resize', ask); cancelAnimationFrame(frame) }
+    return () => { view.removeEventListener('scroll', ask); moved.disconnect(); cancelAnimationFrame(frame) }
   }, [tracks.length])
   return (
     <div ref={box} className={cx('tracks', plain && 'plain')} style={{ height: tracks.length * ROW }}>
       <div style={{ transform: `translateY(${range[0] * ROW}px)` }}>
         {tracks.slice(range[0], range[1]).map((t, i) => {
           const index = range[0] + i
-          return <Row key={index + t.id} track={t} number={index + 1} plain={plain} sub={sub?.(t)} onPlay={() => { onPick?.(t); if (loose && smart()) void playSong(t); else playAll(tracks, index, from) }} onMenu={() => useUI.getState().set({ sheet: { name: 'track', track: t, playlistId, index } })} />
+          return <ListRow key={index + t.id} track={t} index={index} plain={plain} sub={sub?.(t)} act={act} />
         })}
       </div>
     </div>
@@ -108,11 +126,17 @@ export function Rail({ children, className, full }: { children: ReactNode; class
   )
 }
 
+/** Opens the page with everything of which this row shows the beginning. */
+export function ShowAll({ shelf, by }: { shelf: Shelf; by?: string }) {
+  const { id, params } = shelf.more!
+  return <button type="button" className="text-btn" aria-label={`Show all: ${shelf.title}`} onClick={() => useUI.getState().go({ name: 'collection', id, params, kind: 'playlist', title: by ? `${shelf.title}: ${by}` : shelf.title })}>Show all</button>
+}
+
 export const ShelfView = memo(function ShelfView({ shelf }: { shelf: Shelf }) {
   const tracks = shelf.items.map(i => i.track).filter((t): t is Track => !!t)
   return (
     <section className="shelf">
-      {shelf.title && <h2>{shelf.title}</h2>}
+      {shelf.title && (shelf.more ? <div className="shelf-head"><h2>{shelf.title}</h2><ShowAll shelf={shelf} /></div> : <h2>{shelf.title}</h2>)}
       {shelf.layout === 'cards'
         ? <Rail>{shelf.items.map((c, i) => <Tile key={i + c.id} card={c} />)}</Rail>
         : <Rail className="songs" full={Math.ceil(shelf.items.length / 4)}>{shelf.items.map((c, i) => c.track
