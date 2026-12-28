@@ -7,13 +7,17 @@ import { useLibrary } from './library'
 import { saving } from './settings'
 import { useUI } from './ui'
 
-/* Which songs play without internet: files on this device, free songs that Raag has saved, and songs that are also here as a file. */
+/* Which songs play without internet: files on this device, free songs that Raag has saved, songs that YouTube Music has downloaded here for a Premium account, and songs that are also here as a file. */
+
+/** The name a kept song goes by. */
+export const nameOf = (t: Track) => t.free ?? t.videoId
 
 let ids: { of: Track[]; set: Set<string> } | undefined
 export const isKept = (t: Track, kept = useLibrary.getState().kept) => {
-  if (!t.free) return false
-  if (ids?.of !== kept) ids = { of: kept, set: new Set(kept.map(k => k.free!)) }
-  return ids.set.has(t.free)
+  const name = nameOf(t)
+  if (!name) return false
+  if (ids?.of !== kept) ids = { of: kept, set: new Set(kept.map(k => nameOf(k)!)) }
+  return ids.set.has(name)
 }
 
 /** A list asks this for every row, so only files that share a word of the title are compared. */
@@ -36,7 +40,7 @@ export function copyOf(t: Track): Track | undefined {
 
 export const playsOffline = (t: Track) => !!t.localId || isKept(t) || (!isLive(t) && !!copyOf(t))
 
-/** Everything that plays without internet: free songs that Raag saved, then your own files. */
+/** Everything that plays without internet: kept songs, then your own files. */
 export const saved = (s = useLibrary.getState()) => [...s.kept, ...s.device]
 
 /** True when this song can play now. Otherwise it says what is missing. */

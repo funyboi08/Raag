@@ -51,10 +51,10 @@ it('looks closely until a song that was started while hidden really plays', asyn
   expect(h.calls.filter(c => c.method === 'device.load')).toHaveLength(1)      // It was not started a second time.
 })
 
-it('still counts half a minute of listening while hidden', async () => {
+it('still counts the first seconds of listening while hidden', async () => {
   const h = await harness()
   h.event('screen', false)
-  await h.run(25)
+  await h.run(5)
   expect(h.calls.some(c => c.method === 'song.keep')).toBe(false)
   await h.run(15)
   expect(h.calls.some(c => c.method === 'song.keep')).toBe(true)

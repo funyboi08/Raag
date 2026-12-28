@@ -11,6 +11,7 @@ import { ready, type Card, type Track } from '../lib/types'
 import { quality, useSettings } from './settings'
 import { useLibrary } from './library'
 import { resolve } from './matcher'
+import { keepPlayed } from './downloads'
 import { canPlay, isKept, keepSong, playsOffline } from './offline'
 import { alike, gather, note, smart, useTaste } from './taste'
 import { useUI } from './ui'
@@ -74,8 +75,8 @@ function hear(at: number) {
   if (listened >= 10 && !counted && track) { counted = true; useLibrary.getState().played(track) }
   // Look for the next songs before they are needed, so there is no gap.
   if (listened >= 20 && !ahead) { ahead = true; if (smart() && s.autoplay && s.repeat === 'off' && others.leads() && fewLeft(s)) void extend(track).catch(() => {}) }
-  // Half a minute shows that someone wants this song. Raag then keeps it, if it is free.
-  if (listened >= 30 && !asked && track?.free) { asked = true; keepSong(track) }
+  // Ten seconds show that someone wants this song. It then stays on this device: Raag saves a free one, and YouTube Music one of its own for Premium.
+  if (listened >= 10 && !asked && track) { asked = true; if (track.free) keepSong(track); else keepPlayed(track) }
 }
 
 /** Playing together with another device hooks in here (see link.ts). On its own, this device leads and nobody listens. */
@@ -554,12 +555,22 @@ function makeReady() {
   if (t?.videoId && !t.localId) void ytm('load', { videoId: t.videoId, at: clock.at, play: false }).catch(() => {})
 }
 
+/** What the lock screen was told last. It moves its progress bar by itself from there. */
+let bar = { at: 0, of: 0, when: 0, moves: false }
 /** Tells macOS or Android what is playing, for media keys and the lock screen. */
 function announce() {
   const t = current()
   if (!t) return
+  const s = get(), playing = s.status === 'playing' || s.status === 'loading', loading = awaitingPlay || s.status === 'loading', of = clock.of || t.duration || 0
+  bar = { at: clock.at, of, when: Date.now(), moves: playing && !loading }
+  void call('nowPlaying', { title: t.title, artist: t.artist, album: t.album ?? '', art: sizedArt(t.art, 512) ?? '', at: clock.at, of, playing, loading }).catch(() => {})
+}
+/** A song often says how long it is only after it has started, and without that there is no progress bar. A bar that has drifted is put right too. */
+function level() {
   const s = get()
-  void call('nowPlaying', { title: t.title, artist: t.artist, album: t.album ?? '', art: sizedArt(t.art, 512) ?? '', at: clock.at, of: clock.of || t.duration || 0, playing: s.status === 'playing' || s.status === 'loading', loading: awaitingPlay || s.status === 'loading' }).catch(() => {})
+  if (s.status !== 'playing' || s.ad) return
+  const shown = bar.at + (bar.moves ? (Date.now() - bar.when) / 1000 : 0)
+  if (Math.abs(clock.of - bar.of) > 1 || Math.abs(shown - clock.at) > 1.5) announce()
 }
 
 /** YouTube Music stopped the song because Raag left the screen. Say so once, when there is someone to read it. */
@@ -626,7 +637,7 @@ on('ytm.state', e => {
   const t = current()
   if (t?.videoId && !t.localId && !cold && e.videoId === t.videoId) heard(e.state, e.ad)
 })
-on('ytm.time', e => { const t = current(); if (t?.videoId === e.videoId && !t?.localId) { hear(e.at); tick(e.at, e.of) } })
+on('ytm.time', e => { const t = current(); if (t?.videoId === e.videoId && !t?.localId) { hear(e.at); tick(e.at, e.of); level() } })
 on('ytm.error', e => { if (!cold && current()?.videoId === e.videoId) skipOver(`“${current()!.title}” cannot be played on YouTube Music`) })
 on('ytm.crashed', () => {
   const t = current()
@@ -637,7 +648,7 @@ on('ytm.crashed', () => {
   announce()
 })
 on('device.state', e => { if (e.id && e.id === ownPlayer(current()) && !cold) heard(e.state, false) })
-on('device.time', e => { const t = current(); if (e.id && e.id === ownPlayer(t)) { hear(e.at); tick(e.at, e.of || (isLive(t) ? 0 : t?.duration ?? 0)) } })      // A stream may not know its own length.
+on('device.time', e => { const t = current(); if (e.id && e.id === ownPlayer(t)) { hear(e.at); tick(e.at, e.of || (isLive(t) ? 0 : t?.duration ?? 0)); level() } })      // A stream may not know its own length.
 on('device.error', e => {
   const t = current()
   if (!t?.free || e.id !== t.free || cold) return

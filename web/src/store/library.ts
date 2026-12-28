@@ -6,7 +6,7 @@ import { hash } from '../lib/text'
 import type { Card, Found, ImportedList, Playlist, Track } from '../lib/types'
 import { useUI } from './ui'
 
-interface Saved { playlists: Playlist[]; liked: Track[]; recents: Track[]; places: Card[]; searches: Found[]; /** Free songs that Raag saved after they were heard. */ kept: Track[] }
+interface Saved { playlists: Playlist[]; liked: Track[]; recents: Track[]; places: Card[]; searches: Found[]; /** Songs that play from this device: free ones that Raag saved, and the ones YouTube Music downloaded for a Premium account. */ kept: Track[] }
 interface Library extends Saved {
   loaded: boolean
   device: Track[]
@@ -56,7 +56,8 @@ export const useLibrary = create<Library>((set, get) => ({
     call<Track[]>('device.list').then(device => set({ device }), () => {})
     // The songs themselves are files that the shell keeps. List only the ones it still has.
     const { kept } = get()
-    if (kept.length) call<string[]>('songs.have', { ids: kept.map(t => t.free) }).then(have => { if (Array.isArray(have) && have.length < kept.length) { const there = new Set(have); set(s => ({ kept: s.kept.filter(t => there.has(t.free!)) })) } }, () => {})
+    const files = kept.filter(t => t.free)
+    if (files.length) call<string[]>('songs.have', { ids: files.map(t => t.free) }).then(have => { if (Array.isArray(have) && have.length < files.length) { const there = new Set(have); set(s => ({ kept: s.kept.filter(t => !t.free || there.has(t.free)) })) } }, () => {})
   },
   create(name, tracks = []) {
     const p: Playlist = { id: hash(name + Date.now()), name, from: 'raag', tracks, createdAt: Date.now() }

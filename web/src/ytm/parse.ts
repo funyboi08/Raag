@@ -1,5 +1,5 @@
 import { parseClock } from '../lib/text'
-import type { Card, CardKind, Collection, Mood, Shelf, Track, Suggestions } from '../lib/types'
+import type { Card, CardKind, Collection, Mood, Part, Shelf, Track, Suggestions } from '../lib/types'
 
 /* YouTube Music answers with layout trees. These functions reduce them to plain songs and cards. */
 
@@ -20,7 +20,7 @@ function kindOf(nav: Any): CardKind | undefined {
   const p = pageType(nav), id: string = nav?.browseEndpoint?.browseId ?? ''
   if (/ALBUM|AUDIOBOOK/.test(p) || id.startsWith('MPRE')) return 'album'
   if (/PODCAST_SHOW/.test(p) || id.startsWith('MPSP')) return 'podcast'
-  if (/ARTIST|USER_CHANNEL/.test(p) || id.startsWith('UC')) return 'artist'
+  if (/ARTIST|USER_CHANNEL/.test(p) || /^(MPLA)?UC/.test(id)) return 'artist'
   if (/PLAYLIST/.test(p) || id.startsWith('VL')) return 'playlist'
   return undefined
 }
@@ -63,14 +63,15 @@ export function rowItem(r: Any): Card | undefined {
   if (!title) return undefined
   const nav = r.navigationEndpoint
   const linked = kindOf(nav)
-  const rest = cols.slice(1).flatMap((c, i) => (i ? [{ text: ' • ' }, ...c] : c))
+  const others = cols.slice(1).flatMap((c, i) => (i ? [{ text: ' • ' }, ...c] : c))
   if (linked) {
-    return { kind: linked, id: nav.browseEndpoint.browseId, params: nav.browseEndpoint.params, title, subtitle: rest.map(x => x.text).join(''), art: art(r.thumbnail) }
+    // The library has a page of its own for an artist, with only the songs you saved. The artist's real page says more.
+    return { kind: linked, id: nav.browseEndpoint.browseId.replace(/^MPLAUC/, 'UC'), params: nav.browseEndpoint.params, title, subtitle: others.map(x => x.text).join(''), art: art(r.thumbnail) }
   }
   const play = r.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint
   const videoId = r.playlistItemData?.videoId ?? play?.watchEndpoint?.videoId ?? cols[0]?.[0]?.navigationEndpoint?.watchEndpoint?.videoId
   if (!videoId) return undefined
-  const by = byline(rest)
+  const by = byline(others)
   const fixed = parseClock(text(r.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text))
   const track: Track = { id: 'yt:' + videoId, videoId, title, ...by, duration: fixed ?? by.duration, art: art(r.thumbnail) }
   return { kind: 'song', id: track.id, title, subtitle: track.artist, art: track.art, track }
@@ -82,7 +83,9 @@ export function tileItem(r: Any): Card | undefined {
   const nav = r.navigationEndpoint
   const image = art(r.thumbnailRenderer)
   const linked = kindOf(nav)
-  if (linked) return { kind: linked, id: nav.browseEndpoint.browseId, params: nav.browseEndpoint.params, title, subtitle: text(r.subtitle), art: image }
+  // Only a playlist that this account made has Edit in its menu.
+  const own = linked === 'playlist' && r.menu?.menuRenderer?.items?.some((m: Any) => m.menuNavigationItemRenderer?.navigationEndpoint?.playlistEditorEndpoint)
+  if (linked) return { kind: linked, id: nav.browseEndpoint.browseId, params: nav.browseEndpoint.params, title, subtitle: text(r.subtitle), art: image, ...(own ? { own: true } : {}) }
   const videoId = nav?.watchEndpoint?.videoId
   if (videoId) {
     const track: Track = { id: 'yt:' + videoId, videoId, title, ...byline(runs), art: image }
@@ -104,6 +107,9 @@ function items(list: Any[] = []): Card[] {
   return list.map(i => i.musicResponsiveListItemRenderer ? rowItem(i.musicResponsiveListItemRenderer) : i.musicTwoRowItemRenderer ? tileItem(i.musicTwoRowItemRenderer) : undefined).filter(present)
 }
 
+/** Where a row's "More" leads. */
+const rest = (nav: Any) => (nav?.browseEndpoint?.browseId ? { more: { id: nav.browseEndpoint.browseId as string, params: nav.browseEndpoint.params as string | undefined } } : {})
+
 const KIND_TITLES: [CardKind, string][] = [['song', 'Songs'], ['artist', 'Artists'], ['album', 'Albums'], ['playlist', 'Playlists'], ['podcast', 'Podcasts']]
 
 export function shelves(sections: Any[] = []): Shelf[] {
@@ -114,10 +120,10 @@ export function shelves(sections: Any[] = []): Shelf[] {
     if (s.musicCarouselShelfRenderer) {
       const c = s.musicCarouselShelfRenderer, h = c.header?.musicCarouselShelfBasicHeaderRenderer
       const list = items(c.contents)
-      if (list.length) out.push({ title: text(h?.title), strap: text(h?.strapline) || undefined, layout: c.contents[0].musicResponsiveListItemRenderer ? 'songs' : 'cards', items: list })
+      if (list.length) out.push({ title: text(h?.title), strap: text(h?.strapline) || undefined, layout: c.contents[0].musicResponsiveListItemRenderer ? 'songs' : 'cards', items: list, ...rest(h?.moreContentButton?.buttonRenderer?.navigationEndpoint) })
     } else if (s.musicShelfRenderer) {
-      const list = items(s.musicShelfRenderer.contents)
-      if (list.length) out.push({ title: text(s.musicShelfRenderer.title), layout: 'songs', items: list })
+      const list = items(s.musicShelfRenderer.contents), next = nextToken(s.musicShelfRenderer, s.musicShelfRenderer.contents)
+      if (list.length) out.push({ title: text(s.musicShelfRenderer.title), layout: 'songs', items: list, ...(next ? { next } : {}), ...rest(s.musicShelfRenderer.bottomEndpoint) })
     } else if (s.gridRenderer) {
       const list = items(s.gridRenderer.items)
       if (list.length) out.push({ title: text(s.gridRenderer.header?.gridHeaderRenderer?.title), layout: 'cards', items: list })
@@ -138,7 +144,8 @@ export function shelves(sections: Any[] = []): Shelf[] {
   return out
 }
 
-const firstTab = (r: Any) => r.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer
+/** What the page shows. Your uploads share theirs with other tabs, so the chosen one counts. */
+const firstTab = (r: Any) => { const tabs: Any[] = r.contents?.singleColumnBrowseResultsRenderer?.tabs ?? []; return (tabs.find(t => t.tabRenderer?.selected && t.tabRenderer.content) ?? tabs[0])?.tabRenderer?.content?.sectionListRenderer }
 
 function nextToken(shelf: Any, list: Any[] = []): string | undefined {
   const ep = list.at(-1)?.continuationItemRenderer?.continuationEndpoint
@@ -206,12 +213,17 @@ export function collection(r: Any, id: string): Collection {
   }
 }
 
-/** The account's playlists. Only one that the account made has Edit in its menu. */
-export function library(r: Any): Card[] {
-  const own = new Set((firstTab(r)?.contents ?? []).flatMap((s: Any) => s.gridRenderer?.items ?? s.itemSectionRenderer?.contents?.flatMap((c: Any) => c.gridRenderer?.items ?? []) ?? []).map((i: Any) => i.musicTwoRowItemRenderer)
-    .filter((i: Any) => i?.menu?.menuRenderer?.items?.some((m: Any) => m.menuNavigationItemRenderer?.navigationEndpoint?.playlistEditorEndpoint)).map((i: Any) => i.navigationEndpoint?.browseEndpoint?.browseId))
-  return home(r).shelves.flatMap(s => s.items).filter(i => i.kind === 'playlist').map(c => (own.has(c.id) ? { ...c, own: true } : c))
+/** One part of a long list, whatever is in it, and how to ask for the part after it. */
+export function part(r: Any): Part {
+  const c = r.continuationContents, added = r.onResponseReceivedActions?.[0]?.appendContinuationItemsAction?.continuationItems
+  const box = c?.musicPlaylistShelfContinuation ?? c?.musicShelfContinuation ?? c?.gridContinuation
+  if (added || box) { const list = added ?? box.contents ?? box.items ?? []; return { items: items(list), next: nextToken(box, list) } }
+  const boxes: Any[] = (firstTab(r)?.contents ?? []).flatMap((s: Any) => s.itemSectionRenderer?.contents ?? [s]).map((s: Any) => s.musicShelfRenderer ?? s.musicPlaylistShelfRenderer ?? s.gridRenderer).filter(Boolean)
+  return { items: boxes.flatMap(b => items(b.contents ?? b.items)), next: boxes.map(b => nextToken(b, b.contents ?? b.items)).find(Boolean) }
 }
+
+/** The account's playlists. */
+export const library = (r: Any): Card[] => part(r).items.filter(i => i.kind === 'playlist')
 
 /* Changing a playlist. YouTube Music names it without the VL that its page has. */
 export const addition = (playlist: string, videoIds: string[]) => ({ playlistId: playlist.replace(/^VL/, ''), actions: videoIds.map(v => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: v, dedupeOption: 'DEDUPE_OPTION_DROP_DUPLICATE' })) })
@@ -224,10 +236,8 @@ export function additions(r: Any, asked: number): number | undefined {
 }
 
 export function moreTracks(r: Any): { tracks: Track[]; next?: string } {
-  const added = r.onResponseReceivedActions?.[0]?.appendContinuationItemsAction?.continuationItems
-  const shelf = r.continuationContents?.musicPlaylistShelfContinuation ?? r.continuationContents?.musicShelfContinuation
-  const list = added ?? shelf?.contents ?? []
-  return { tracks: songs(items(list)), next: nextToken(shelf, list) }
+  const p = part(r)
+  return { tracks: songs(p.items), next: p.next }
 }
 
 export function watch(r: Any): { queue: Track[]; lyricsId?: string } {

@@ -40,12 +40,12 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('saving free songs', () => {
-  it('saves a song after half a minute of listening, once, and lists it when the file is complete', async () => {
+  it('saves a song after ten seconds of listening, once, and lists it when the file is complete', async () => {
     const h = await harness()
     await h.start([free(1)])
-    await h.listen(free(1).free!, 0, 29)
+    await h.listen(free(1).free!, 0, 9)
     expect(h.asked()).toHaveLength(0)
-    await h.listen(free(1).free!, 29, 10)
+    await h.listen(free(1).free!, 9, 30)
     expect(h.asked()).toHaveLength(1)
     expect(h.kept()).toEqual([])
     h.event('song.kept', { id: free(1).free })
@@ -55,9 +55,9 @@ describe('saving free songs', () => {
   it('does not count moving about in the song as listening', async () => {
     const h = await harness()
     await h.start([free(1)])
-    await h.listen(free(1).free!, 0, 5)
+    await h.listen(free(1).free!, 0, 4)
     h.player.seek(150)
-    await h.listen(free(1).free!, 150, 5)
+    await h.listen(free(1).free!, 150, 4)
     h.event('device.time', { id: free(1).free, at: 199, of: 200 })
     expect(h.asked()).toHaveLength(0)
   })
@@ -76,7 +76,7 @@ describe('saving free songs', () => {
     const h = await harness()
     h.fill(true)
     await h.start([free(1), free(2)])
-    await h.listen(free(1).free!, 0, 31)
+    await h.listen(free(1).free!, 0, 11)
     expect(h.said()).toContain('stopped saving songs')
     const { useUI } = await import('../src/store/ui')
     useUI.setState({ toast: null })

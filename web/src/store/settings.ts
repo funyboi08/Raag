@@ -12,6 +12,8 @@ export interface Settings {
   mobile: Quality
   saver: boolean
   wifiDownloads: boolean
+  /** With YouTube Premium, songs you listen to stay on this device. Free songs always do. */
+  keepPlayed: boolean
   /** A song that is also saved on this device plays from there: no data, no ads, and it may go on in the background. */
   savedCopies: boolean
   /** Look for Raag on your other devices, on the same Wi-Fi and the same account. */
@@ -28,7 +30,7 @@ export interface Settings {
 export interface About { version: string; equaliser: boolean; ytmApp: boolean }
 
 const KEY = 'raag.settings'     // public/theme.js reads this too, before the first paint.
-const FIRST: Settings = { theme: 'system', glass: 'auto', wifi: 'auto', mobile: 'auto', saver: false, wifiDownloads: true, savedCopies: false, link: false, pickUp: false, smart: true, late: 0 }
+const FIRST: Settings = { theme: 'system', glass: 'auto', wifi: 'auto', mobile: 'auto', saver: false, wifiDownloads: true, keepPlayed: true, savedCopies: false, link: false, pickUp: false, smart: true, late: 0 }
 function read(): Settings { try { return { ...FIRST, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { return FIRST } }
 
 export const useSettings = create<Settings>(() => read())

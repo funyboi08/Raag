@@ -10,6 +10,7 @@ import { drawn } from '../lib/cover'
 import { lastHome } from '../lib/lastHome'
 import { pages } from '../lib/pages'
 import { plural } from '../lib/text'
+import { dropDownloads, stopDownloads } from '../store/downloads'
 import { useLibrary } from '../store/library'
 import { current, usePlayer } from '../store/player'
 import { useLink, useOutputs } from '../store/link'
@@ -85,7 +86,7 @@ export function SettingsPage() {
       <Group title="Appearance">
         <div className="setting"><b>Theme</b><Choice label="Theme" value={s.theme} options={THEMES} onChange={theme => change({ theme })} /></div>
         <div className="setting"><b>Glass</b><Choice label="Glass" value={s.glass} options={GLASS} onChange={glass => change({ glass })} />
-          <small>{{ auto: 'Blurs what is behind the glass, unless this device cannot keep up.', full: 'Always blurs what is behind the glass.', simple: 'Uses the least power.' }[s.glass]}</small></div>
+          <small>{{ auto: phone ? 'Glass without a live blur, so everything moves smoothly.' : 'Blurs what is behind the glass, unless this device cannot keep up.', full: 'Always blurs what is behind the glass.', simple: 'Uses the least power.' }[s.glass]}</small></div>
       </Group>
 
       <Group title="Audio quality">
@@ -115,6 +116,7 @@ export function SettingsPage() {
       <Group title={phone ? 'Data and downloads' : 'Downloads'}>
         {phone && <Switch title="Data saver" on={s.saver} set={saver => change({ saver })}>On mobile data, use low quality audio and smaller covers</Switch>}
         {phone && <Switch title="Download on Wi-Fi only" on={s.wifiDownloads} set={wifiDownloads => change({ wifiDownloads })}>Downloads wait until you are on Wi-Fi</Switch>}
+        <Switch title="Keep songs you play" on={a.keeps ? s.keepPlayed : false} disabled={!a.keeps} set={keepPlayed => change({ keepPlayed })}>{a.keeps ? `Songs from YouTube Music stay on this ${phone ? 'phone' : 'Mac'} once you have listened to them, and then play without internet` : 'For songs from YouTube Music. It needs an account with YouTube Premium. Free songs are always kept'}</Switch>
         <Go title="Downloads" onClick={() => ui.go({ name: 'downloads' })}>Music saved on this device</Go>
       </Group>
 
@@ -145,13 +147,13 @@ function Taste() {
 }
 
 function Storage() {
-  const [sizes, setSizes] = useState<{ songs: number; pages: number }>(), kept = useLibrary(s => s.kept.length)
-  const look = async () => { try { const [shell, own] = await Promise.all([call<{ songs: number; pages: number }>('cache.size'), pages.size()]); setSizes({ songs: shell.songs, pages: shell.pages + own }) } catch { /* The sizes are a nicety. */ } }
-  useEffect(() => { void look() }, [kept])
+  const [sizes, setSizes] = useState<{ songs: number; pages: number }>(), kept = useLibrary(s => s.kept.length), theirs = useLibrary(s => s.kept.some(t => !t.free))
+  const look = async () => { try { const [shell, own, page] = await Promise.all([call<{ songs: number; pages: number }>('cache.size'), pages.size(), theirs ? ytm<number>('room').catch(() => 0) : 0]); setSizes({ songs: shell.songs + page, pages: shell.pages + own }) } catch { /* The sizes are a nicety. */ } }
+  useEffect(() => { void look() }, [kept, theirs])
   const clear = async (what: 'songs' | 'pages') => {
     try {
       await call('cache.clear', { what })
-      if (what === 'songs') useLibrary.setState({ kept: [] })
+      if (what === 'songs') { stopDownloads(); dropDownloads(useLibrary.getState().kept); useLibrary.setState({ kept: [] }) }
       else { lastHome.drop(); forgetRemote() }
       await look()
       useUI.getState().say('Cleared. Your library and your own files are untouched')
@@ -159,14 +161,14 @@ function Storage() {
   }
   return (
     <Group title="Storage">
-      <Clear title="Saved songs" sure={!kept ? 'Press again to delete the songs that were not saved completely.' : kept === 1 ? 'Press again to delete the saved song. It needs internet again after that.' : `Press again to delete all ${kept} saved songs. They need internet again after that.`} none={!kept && !sizes?.songs} run={() => clear('songs')}>{kept ? `${plural(kept, 'free song')}${sizes ? `, ${size(sizes.songs)}` : ''}. They start at once and play without internet` : 'Free songs you listen to are kept here, and then play without internet'}</Clear>
+      <Clear title="Saved songs" sure={!kept ? 'Press again to delete the songs that were not saved completely.' : kept === 1 ? 'Press again to delete the saved song. It needs internet again after that.' : `Press again to delete all ${kept} saved songs. They need internet again after that.`} none={!kept && !sizes?.songs} run={() => clear('songs')}>{kept ? `${plural(kept, 'song')}${sizes ? `, ${size(sizes.songs)}` : ''}. They start at once and play without internet` : 'Free songs you listen to are kept here, and then play without internet'}</Clear>
       <Clear title="Pages and covers" sure="Press again to delete the saved pages and covers. They load again when you open them." run={() => clear('pages')}>{sizes ? `${size(sizes.pages)}, kept so they open faster and without internet` : 'Kept so they open faster and without internet'}</Clear>
     </Group>
   )
 }
 
 export function Downloads() {
-  const device = useLibrary(s => s.device), kept = useLibrary(s => s.kept), tracks = useMemo(() => [...kept, ...device].filter(t => t.saved), [kept, device]), ytmApp = useAbout(s => s.ytmApp)
+  const device = useLibrary(s => s.device), kept = useLibrary(s => s.kept), tracks = useMemo(() => [...kept, ...device].filter(t => t.saved), [kept, device]), keeps = useUI(s => s.account.keeps)
   const add = () => useUI.getState().set({ sheet: { name: 'download' } })
   return (
     <div className="screen">
@@ -174,8 +176,8 @@ export function Downloads() {
       <Coming />
       {tracks.length > 0
         ? <><p className="note">{plural(tracks.length, 'song')}. These play without a connection.</p><TrackList tracks={tracks} from={{ kind: 'playlist', id: 'raag:downloads', title: 'Downloads', subtitle: plural(tracks.length, 'song'), art: tracks.find(t => t.art)?.art }} /></>
-        : <Empty icon="download" title="Nothing downloaded yet" action={<button className="btn primary" onClick={() => useUI.getState().go({ name: 'free' })}>Free music</button>}>Open the menu of a free song, or a playlist, and press Download. You can also save an audio file from a link, with the button at the top.</Empty>}
-      <div className="invite glass"><div><h3>Songs from YouTube Music</h3><p>{ytmApp ? 'Only YouTube’s own app can download these, with Premium. Open a song’s menu in Raag and choose Download in the YouTube Music app, or press Download on a whole playlist.' : 'Only YouTube Music itself can download these, with Premium. Press Download on a song or playlist, and Raag takes you there.'}</p></div></div>
+        : <Empty icon="download" title="Nothing downloaded yet" action={<button className="btn primary" onClick={() => useUI.getState().go({ name: 'free' })}>Free music</button>}>Open the menu of a song, or a playlist, and press Download. You can also save an audio file from a link, with the button at the top.</Empty>}
+      <div className="invite glass"><div><h3>Songs from YouTube Music</h3><p>{keeps ? 'Your account has Premium, so they download right here. Press Download on a song or a whole playlist. YouTube lets them play without internet for 30 days, and renews that whenever you are online.' : 'With YouTube Premium they download right here in Raag. Sign in with an account that has it.'}</p></div></div>
       {!device.length && <div className="invite glass"><div><h3>Music already on this device</h3><p>It plays offline too.</p></div><AddFolder /></div>}
     </div>
   )

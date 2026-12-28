@@ -4,6 +4,8 @@
  * play history and artist payouts work exactly as they do on the website.
  */
 import * as parse from '../ytm/parse'
+import { answerFor, held, offered } from '../ytm/held'
+import type { Card, Part } from '../lib/types'
 
 declare global {
   interface Window {
@@ -49,6 +51,16 @@ const FILTERS: Record<string, string> = {
   albums: 'EgWKAQIYAWoKEAkQBRAKEAMQBA==',
   artists: 'EgWKAQIgAWoKEAkQBRAKEAMQBA==',
   playlists: 'EgWKAQIoAWoKEAkQBRAKEAMQBA==',
+}
+
+/** The parts of this account's library on YouTube Music. */
+const LIBRARY: Record<string, string> = {
+  playlists: 'FEmusic_liked_playlists',
+  songs: 'FEmusic_liked_videos',
+  albums: 'FEmusic_liked_albums',
+  artists: 'FEmusic_library_corpus_artists',
+  uploads: 'FEmusic_library_privately_owned_tracks',
+  history: 'FEmusic_history',
 }
 
 let wanted = ''
@@ -158,6 +170,41 @@ function settle() {
   post({ type: 'state', state: 'paused', ad: false, videoId: wanted })
 }
 
+/*
+ * YouTube Music's own Download, for accounts with Premium. Its page fetches the song, keeps it protected and checks that it may
+ * still be played. It has that button on its website for computers only, and the page says which of the two this is.
+ */
+const entities = () => app()?.getState?.()?.entities
+const downloads = () => premium() && !window.ytcfg?.get('IS_MOBILE_WEB')
+/** The page has its list of downloads a moment after everything else. */
+const listed = () => until(() => app()?.inst?.store?.subscribe && app().inst.store, 20, '')
+const press = (actionName: string, to: any) => { app().dispatchEvent(new CustomEvent('yt-action', { bubbles: true, composed: true, detail: { actionName, args: [to], optionalAction: true, returnValue: [] } })) }
+const stateOf = (id: string) => held(entities(), Date.now()).find(h => h.track.videoId === id)?.state
+/** Just after opening, the page is still reading its own list. Without internet there is nothing else to play, so Raag waits for it. */
+async function answer(id: string) {
+  for (let i = 0; i < 50 && !navigator.onLine && downloads() && !Object.keys(entities()?.playbackData ?? {}).length; i++) await new Promise(r => setTimeout(r, 150))
+  return answerFor(entities(), id, Date.now())
+}
+const born = Date.now()
+let told = '', telling = 0
+/** Tells Raag which songs are here. The page needs a moment to read its own list, so an empty one is not believed at first. */
+function tellHeld() {
+  telling = 0
+  const songs = held(entities(), Date.now()), sure = songs.length > 0 || Date.now() - born > 15_000
+  const now = sure + songs.map(h => h.track.videoId + h.state).join()
+  if (now === told) return
+  told = now
+  post({ type: 'held', sure, songs })
+}
+function watchHeld() {
+  void listed().then(store => {
+    let last = entities()
+    store.subscribe(() => { const e = entities(); if (e === last) return; last = e; telling ||= window.setTimeout(tellHeld, 400) })
+    tellHeld()
+    setTimeout(tellHeld, 16_000)
+  }, () => {})
+}
+
 let hooked: any
 async function hook() {
   const p = await deck()
@@ -189,7 +236,7 @@ const methods: Record<string, (p: any) => any> = {
       } catch { /* The name is a nicety. */ }
     }
     // The same for this account on every device, so Raag on your phone and on your Mac can recognise each other.
-    return { signedIn, name, photo, premium: premium(), id: signedIn ? String(cfg?.get('DATASYNC_ID') ?? '') : '' }
+    return { signedIn, name, photo, premium: premium(), keeps: downloads(), id: signedIn ? String(cfg?.get('DATASYNC_ID') ?? '') : '' }
   },
   home: async ({ next }) => parse.home(await ask('/browse', next ? { continuation: next } : { browseId: 'FEmusic_home' })),
   search: async ({ query, filter }) => parse.search(await ask('/search', { query, ...(FILTERS[filter] ? { params: FILTERS[filter] } : {}) })),
@@ -218,7 +265,40 @@ const methods: Record<string, (p: any) => any> = {
   },
   collection: async ({ id, params }) => parse.collection(await ask('/browse', { browseId: id, ...(params ? { params } : {}) }), id),
   more: async ({ next }) => parse.moreTracks(await ask('/browse', { continuation: next })),
-  library: async () => parse.library(await ask('/browse', { browseId: 'FEmusic_liked_playlists' })),
+  /** The next part of any list, from a page or from a search. */
+  part: async ({ next, search }) => parse.part(await ask(search ? '/search' : '/browse', { continuation: next })),
+  /** All of this account's playlists. */
+  async library() {
+    const first = parse.part(await ask('/browse', { browseId: LIBRARY.playlists })), all: Card[] = [...first.items]
+    for (let next = first.next, i = 0; next && i < 40; i++) { const p: Part | undefined = await ask('/browse', { continuation: next }).then(parse.part, () => undefined); all.push(...(p?.items ?? [])); next = p?.items.length ? p.next : undefined }
+    return all.filter(c => c.kind === 'playlist')
+  },
+  /** The first part of what this account saved, uploaded or listened to. */
+  mine: async ({ what }) => parse.part(await ask('/browse', { browseId: LIBRARY[what] })),
+  /** Presses Download on a song, and answers once it is here. */
+  async keep({ videoId }) {
+    await net()
+    if (!downloads()) throw new Error('premium')
+    await listed()
+    if (stateOf(videoId) === 'here') return true
+    const to = offered(await ask('/next', { videoId, isAudioOnly: true }), videoId)
+    if (!to) throw new Error('none')
+    press('yt-offline-video-endpoint', { ...to, offlineVideoEndpoint: { ...to.offlineVideoEndpoint, action: 'ACTION_ADD' } })
+    // It starts within a few seconds or not at all. A slow connection may then take its time.
+    for (const start = Date.now(); Date.now() - start < 160_000; await wait(300)) {
+      const state = stateOf(videoId)
+      if (state === 'here') return true
+      if (state !== 'coming' && Date.now() - start > 15_000) break
+    }
+    throw new Error('failed')
+  },
+  /** Takes downloaded songs away again. */
+  async unkeep({ videoIds }) {
+    await net()
+    for (const videoId of videoIds) if (stateOf(videoId)) { press('yt-signal-action-delete-download', { signalAction: { signal: 'DELETE_DOWNLOAD', targetId: videoId } }); await wait(40) }
+  },
+  /** How much room YouTube's page uses on this device, in bytes. */
+  room: async () => (await navigator.storage?.estimate?.())?.usage ?? 0,
   /** Adds songs to a playlist of this account, the way YouTube Music's own Save to playlist does. */
   async add({ playlist, videoIds }) {
     const n = await ask('/browse/edit_playlist', parse.addition(playlist, videoIds)).then(r => parse.additions(r, videoIds.length), () => undefined)
@@ -241,7 +321,7 @@ const methods: Record<string, (p: any) => any> = {
   /** `quality` uses the player's own options. Its "high" gives an account without Premium a lesser stream than usual, so it is only asked for when the best one is there. */
   async load({ videoId, at = 0, play = true, quality = 'auto' }) {
     const my = ++op
-    const p = await hook()
+    const p = await hook(), here = await answer(videoId)
     if (my !== op) return
     wanted = videoId
     from = at
@@ -249,9 +329,10 @@ const methods: Record<string, (p: any) => any> = {
     last = ''
     p.unMute?.()
     p.setVolume(volume)
-    const wish = quality === 'low' ? { prefer_low_quality_audio: '1' } : quality === 'high' && best ? { aac_high: '1' } : null
-    const vars = { ...extras(), ...wish }, own = Object.keys(vars).length > 0 && !!p.loadVideoByPlayerVars
-    lift = play && quality === 'high' && !best
+    // A song that YouTube has downloaded here (`here`) plays from this device, with internet or without.
+    const wish = here ? null : quality === 'low' ? { prefer_low_quality_audio: '1' } : quality === 'high' && best ? { aac_high: '1' } : null
+    const vars = { ...extras(), ...wish, ...(here ? { raw_player_response: here } : {}) }, own = Object.keys(vars).length > 0 && !!p.loadVideoByPlayerVars
+    lift = play && quality === 'high' && !best && !here
     const there = play && cued.id === videoId && Math.abs(cued.at - at) < 1 && p.getVideoData?.()?.video_id === videoId
     cued.id = ''
     if (there && !wish) p.playVideo()
@@ -266,7 +347,7 @@ const methods: Record<string, (p: any) => any> = {
     const p = player(); 
     if (p?.getPlayerState?.() === 1) keepPace(p, p.getVideoData?.()?.video_id ?? '')
   },
-  prepare: async ({ videoId }) => { after = videoId },
+  prepare: async ({ videoId }) => { after = stateOf(videoId) === 'here' ? '' : videoId },
   /** What is streaming right now, from the player's own report. */
   async streaming() {
     const p = player(), itag = /\((\d+)\)\s*$/.exec(p?.getStatsForNerds?.()?.codecs ?? '')?.[1]
@@ -295,5 +376,6 @@ if (!window.__raag && location.hostname === 'music.youtube.com') {
       }
     },
   }
-  net().then(() => post({ type: 'ready', signedIn: !!window.ytcfg?.get('LOGGED_IN'), premium: premium() }), () => post({ type: 'failed' }))
+  net().then(watchHeld, () => {})
+  net().then(() => post({ type: 'ready', signedIn: !!window.ytcfg?.get('LOGGED_IN'), premium: premium(), away: !navigator.onLine }), () => post({ type: 'failed' }))
 }

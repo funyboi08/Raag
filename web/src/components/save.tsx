@@ -4,7 +4,7 @@ import { plural } from '../lib/text'
 import type { Track } from '../lib/types'
 import { useLibrary } from '../store/library'
 import { download, downloadable, dropDownloads, isDownloaded, stopDownloads, thisDevice, useDownloads } from '../store/downloads'
-import { copyOf } from '../store/offline'
+import { copyOf, nameOf } from '../store/offline'
 import { useUI, type Sheet } from '../store/ui'
 import { copies, putOnYouTube } from '../store/youtube'
 import { useAbout } from '../store/settings'
@@ -17,13 +17,13 @@ const say = (text: string) => useUI.getState().say(text)
 const close = () => useUI.getState().set({ sheet: null })
 const phone = platform === 'android'
 
-/** What is here, what Raag can fetch, and what only YouTube Music may download. */
+/** What is here, what can be downloaded in Raag, and what needs an account with Premium first. */
 function sort(tracks: Track[]) {
-  const here = tracks.filter(t => t.localId || isDownloaded(t) || (t.videoId && copyOf(t))), free = tracks.filter(t => downloadable(t) && !isDownloaded(t))
-  return { here, free, theirs: tracks.filter(t => t.videoId && !copyOf(t)) }
+  const here = tracks.filter(t => t.localId || isDownloaded(t) || (t.videoId && copyOf(t))), have = new Set(here)
+  return { here, free: tracks.filter(t => !have.has(t) && downloadable(t)), theirs: tracks.filter(t => !have.has(t) && t.videoId && !downloadable(t)) }
 }
 
-/** The Download button. Free songs come right away. Anything else needs a word or two first. */
+/** The Download button. Free songs come right away, and with Premium so do YouTube Music's. Anything else needs a word or two first. */
 export function askDownload(asked: Asked) {
   const { free, theirs } = sort(asked.tracks)
   if (!free.length || theirs.length) return useUI.getState().set({ sheet: { name: 'save', ...asked } })
@@ -32,8 +32,8 @@ export function askDownload(asked: Asked) {
 }
 
 export function Save({ title, tracks, page, playlistId }: Asked) {
-  useLibrary(s => s.kept)
-  const { here, free, theirs } = sort(tracks), drop = here.filter(t => t.free)
+  useLibrary(s => s.kept); useUI(s => s.account.keeps)
+  const { here, free, theirs } = sort(tracks), drop = here.filter(t => !t.localId && isDownloaded(t))
   const signedIn = useUI(s => s.account.signedIn), ytmApp = useAbout(s => s.ytmApp), copy = copies.of(playlistId)
   const [put, setPut] = useState<number>(), [error, setError] = useState(''), shown = useRef(true)
   const open = (where: object) => call('ytm.app', where).then(close, (e: Error) => setError(e.message))
@@ -51,19 +51,19 @@ export function Save({ title, tracks, page, playlistId }: Asked) {
     <>
       <header className="sheet-head"><h2>Download</h2><IconButton label="Close" icon="close" size={20} onClick={() => { shown.current = false; close() }} /></header>
       {!tracks.length && <p className="note">There are no songs to download yet.</p>}
-      {free.length > 0 && <><p className="note">Raag can save {theirs.length || here.length ? `${plural(free.length, 'free song')} from this list` : plural(free.length, 'free song')} on this {thisDevice}, to play without internet.</p>
-        <div className="sheet-actions"><button type="button" className="btn primary" onClick={() => { close(); askDownload({ title, tracks: free }) }}>Download {plural(free.length, 'free song')}</button></div></>}
+      {free.length > 0 && <><p className="note">Raag can save {theirs.length || here.length ? `${plural(free.length, 'song')} from this list` : plural(free.length, 'song')} on this {thisDevice}, to play without internet.</p>
+        <div className="sheet-actions"><button type="button" className="btn primary" onClick={() => { close(); askDownload({ title, tracks: free }) }}>Download {plural(free.length, 'song')}</button></div></>}
       {theirs.length > 0 && <section aria-label="YouTube Music">
         <h3 className="field-label">{plural(theirs.length, 'song')} from YouTube Music</h3>
-        <p className="note">Only YouTube Music itself may download {theirs.length === 1 ? 'this song' : 'these'}, with Premium. {page ? `Open ${tracks.length === 1 ? 'it' : 'the list'} there and press Download.${mac}`
+        <p className="note">{signedIn ? 'YouTube Music lets this account download songs only in its own app, and only with Premium.' : `Sign in to a YouTube Music account with Premium, and ${theirs.length === 1 ? 'this song downloads' : 'these download'} right here in Raag.`} {!signedIn ? '' : page ? `Open ${tracks.length === 1 ? 'it' : 'the list'} there and press Download.${mac}`
           : `Raag can put ${theirs.length === 1 ? 'it' : 'them'} in a private playlist in your YouTube Music. Then press Download there.${mac}`}</p>
         {put !== undefined && <div className="progress glass" role="status"><span>{put ? `${put.toLocaleString()} of ${plural(theirs.length, 'song')} are there` : 'Making the playlist'}</span><i style={{ transform: `scaleX(${put / theirs.length})` }} /></div>}
         <div className="sheet-actions">
-          {page ? <button type="button" className={free.length ? 'btn' : 'btn primary'} onClick={() => void open(page)}>Open in {place}</button>
+          {signedIn && page ? <button type="button" className={free.length ? 'btn' : 'btn primary'} onClick={() => void open(page)}>Open in {place}</button>
             : signedIn ? <button type="button" className={free.length ? 'btn' : 'btn primary'} disabled={put !== undefined} onClick={() => void send()}>{put !== undefined ? 'Adding songs' : copy ? 'Update it and open it' : 'Make the playlist and open it'}</button>
               : <button type="button" className="btn primary" onClick={() => { close(); signIn() }}>Sign in to YouTube Music</button>}
         </div>
-        {phone && !ytmApp && <p className="note">The YouTube Music app is not on this phone yet.</p>}
+        {phone && signedIn && !ytmApp && <p className="note">The YouTube Music app is not on this phone yet.</p>}
       </section>}
       {here.length > 0 && <p className="note">{here.length === tracks.length ? (here.length === 1 ? 'This song is' : `All ${plural(here.length, 'song')} are`) : `${plural(here.length, 'song')} ${here.length === 1 ? 'is' : 'are'}`} on this {thisDevice} already.</p>}
       {drop.length > 0 && <button type="button" className="menu-item danger" onClick={() => { dropDownloads(drop); close(); say('Removed from this ' + thisDevice) }}><Icon name="trash" size={21} />Remove {plural(drop.length, 'download')}</button>}
@@ -81,10 +81,11 @@ export function DownloadButton(asked: Asked) {
 /** How far the downloads of this page are, or all of them. */
 export function Coming({ tracks }: { tracks?: Track[] }) {
   const { list, part, wait } = useDownloads(), total = useRef(0)
-  const ours = tracks && list.length ? new Set(tracks.map(t => t.free)) : undefined, left = ours ? list.filter(t => ours.has(t.free)) : list
+  // What was only played comes quietly.
+  const asked = list.filter(t => !t.quiet), ours = tracks && asked.length ? new Set(tracks.map(nameOf)) : undefined, left = ours ? asked.filter(t => ours.has(nameOf(t))) : asked
   total.current = left.length ? Math.max(total.current, left.length) : 0
   if (!left.length) return null
-  const first = left[0].free === list[0].free ? part : 0
+  const first = nameOf(left[0]) === nameOf(list[0]) ? part : 0
   return (
     <div className="progress glass" role="status"><Icon name="download" size={18} /><span>{wait === 'wifi' ? `Waiting for Wi-Fi. ${plural(left.length, 'song')} to download.` : wait === 'away' ? `Goes on when you are back online. ${plural(left.length, 'song')} to download.` : left.length === 1 ? `Downloading “${left[0].title}”` : `Downloading. ${left.length.toLocaleString()} songs to go.`}</span>
       <button type="button" className="text-btn stop" onClick={() => stopDownloads(left)}>Stop</button><i style={{ transform: `scaleX(${(total.current - left.length + first) / total.current})` }} /></div>

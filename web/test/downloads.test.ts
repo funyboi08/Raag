@@ -147,6 +147,99 @@ describe('downloading free songs', () => {
   })
 })
 
+describe('songs that YouTube Music downloads here, with Premium', () => {
+  /** `keep` answers when the test says so. */
+  async function premium(o: Parameters<typeof harness>[0] = {}) {
+    const h = await harness(o), { useUI } = await import('../src/store/ui'), bridge = await import('../src/lib/bridge')
+    const emit = (globalThis as any).window.__raagEmit as (raw: string) => void, open = new Map<string, (error?: string) => void>()
+    const calls: { method: string; params: any }[] = []
+    bridge.useWebStandIn((id, method, p: any) => {
+      const m = method === 'ytm' ? 'ytm.' + p.method : method, params = method === 'ytm' ? p.params : p
+      calls.push({ method: m, params })
+      const say = (error?: string) => emit(JSON.stringify({ type: 'reply', id, ok: !error, result: null, error }))
+      if (m === 'ytm.keep') open.set(params.videoId, say); else queueMicrotask(() => say())
+    })
+    const sign = (keeps: boolean) => useUI.setState(u => ({ account: { ...u.account, ready: true, signedIn: true, premium: keeps, keeps } }))
+    sign(true)
+    const held = (songs: [Track, 'here' | 'coming' | 'gone'][], sure = true) => emit(JSON.stringify({ type: 'engine', data: { type: 'held', sure, songs: songs.map(([track, state]) => ({ track, state })) } }))
+    const answer = async (n: number, error?: string) => { open.get(yt(n).videoId!)!(error); open.delete(yt(n).videoId!); await h.wait() }
+    return { ...h, calls, sign, held, answer, keeps: () => calls.filter(c => c.method === 'ytm.keep').map(c => c.params.videoId) }
+  }
+  it('asks for one song at a time, together with free ones, and lists each under Downloads', async () => {
+    const h = await premium()
+    expect(h.download([yt(1), free(1), yt(2)])).toBe(3)
+    expect(h.keeps()).toEqual(['vid1'])
+    await h.answer(1)
+    h.event('song.kept', { id: free(1).free })
+    expect(h.keeps()).toEqual(['vid1', 'vid2'])
+    await h.answer(2)
+    expect(h.kept()).toEqual([{ ...yt(2), saved: true }, { ...free(1), saved: true }, { ...yt(1), saved: true }])
+    expect(h.isDownloaded(yt(1))).toBe(true)
+    expect(h.said()).toMatch(/^3 songs are saved/)
+  })
+  it('offers nothing without Premium', async () => {
+    const h = await premium()
+    h.sign(false)
+    expect(h.download([yt(1)])).toBe(0)
+    h.keepPlayed(yt(1))
+    expect(h.line()).toEqual([])
+    expect(h.keeps()).toEqual([])
+  })
+  it('does not ask twice for a song that YouTube Music does not offer, and says so', async () => {
+    const h = await premium()
+    h.download([yt(1), yt(2)])
+    await h.answer(1, 'none')
+    await h.answer(2)
+    expect(h.keeps()).toEqual(['vid1', 'vid2'])
+    expect(h.said()).toContain('does not offer one of these songs')
+    expect(h.kept().map(t => t.id)).toEqual([yt(2).id])
+  })
+  it('keeps what was played quietly, after what was asked for', async () => {
+    const h = await premium()
+    h.keepPlayed(yt(1)); h.keepPlayed(yt(2)); h.keepPlayed(yt(2))
+    h.download([yt(3)])
+    expect(h.line()).toEqual([yt(3).id, yt(1).id, yt(2).id])
+    await h.answer(1)
+    expect(h.kept()).toEqual([yt(1)])      // Kept, and not listed as a download.
+    expect(h.said()).toBeUndefined()
+    await h.answer(3)
+    expect(h.keeps()).toEqual(['vid1', 'vid3', 'vid2'])
+  })
+  it('keeps nothing that was only played when that is switched off', async () => {
+    const h = await premium()
+    h.change({ keepPlayed: false })
+    h.keepPlayed(yt(1))
+    expect(h.line()).toEqual([])
+  })
+  it('believes YouTube Music about its own songs, but not an empty list too early', async () => {
+    const h = await premium()
+    h.useLibrary.setState({ kept: [{ ...yt(1), saved: true }, free(1)] })
+    h.held([], false)
+    expect(h.kept()).toHaveLength(2)
+    h.held([[yt(1), 'gone'], [yt(2), 'here'], [yt(3), 'coming']])
+    expect(h.kept().map(t => t.id)).toEqual([yt(2).id, free(1).id])
+  })
+  it('takes a song away in YouTube Music too, and does not list it again while that happens', async () => {
+    const h = await premium()
+    h.useLibrary.setState({ kept: [{ ...yt(1), saved: true }, { ...yt(2), saved: true }] })
+    h.dropDownloads([yt(1)])
+    expect(h.calls.find(c => c.method === 'ytm.unkeep')!.params).toEqual({ videoIds: ['vid1'] })
+    h.held([[yt(1), 'here'], [yt(2), 'here']])
+    expect(h.kept().map(t => t.id)).toEqual([yt(2).id])
+    h.held([[yt(2), 'here']])
+    h.held([[yt(1), 'here'], [yt(2), 'here']])      // Downloaded once more, on YouTube's own page.
+    expect(h.kept().map(t => t.id)).toEqual([yt(1).id, yt(2).id])
+  })
+  it('waits after a restart until the account is known', async () => {
+    const h = await premium({ saved: [yt(1)] })
+    h.sign(false)
+    await h.restoreDownloads()
+    expect(h.keeps()).toEqual([])
+    h.sign(true)
+    expect(h.keeps()).toEqual(['vid1'])
+  })
+})
+
 describe('putting a list in YouTube Music, to download it there', () => {
   const many = Array.from({ length: 120 }, (_, i) => yt(i))
   it('makes one playlist and sends every song', async () => {

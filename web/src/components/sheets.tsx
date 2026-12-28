@@ -98,7 +98,7 @@ function TrackMenu({ track, playlistId, index }: { track: Track; playlistId?: st
   const ui = useUI.getState(), close = () => ui.set({ sheet: null })
   const liked = useLibrary(s => s.liked.some(t => t.id === track.id)), ytmApp = useAbout(s => s.ytmApp), smart = useSettings(s => s.smart)
   const here = useLibrary(s => isDownloaded(track, s.kept)), coming = useDownloads(s => s.list.some(t => t.id === track.id))
-  const act = (fn: () => void) => () => { close(); fn() }
+  const premium = useUI(s => !!s.account.keeps), act = (fn: () => void) => () => { close(); fn() }
   return (
     <>
       <div className="preview slim"><Art url={track.art} seed={track.title} px={56} /><div><h3>{track.title}</h3><p>{track.artist}</p></div><IconButton label="Close" icon="close" size={20} onClick={close} /></div>
@@ -107,9 +107,9 @@ function TrackMenu({ track, playlistId, index }: { track: Track; playlistId?: st
       <Item icon="queue" onClick={act(() => { playNext(track); ui.say('Playing next') })}>Play next</Item>
       {(track.videoId || track.free?.startsWith('audius:')) && <Item icon="radio" onClick={act(() => void playSong(track))}>Play songs like this</Item>}
       {smart && !isLive(track) && <Item icon="less" onClick={act(() => { lessLike(track); ui.say('Raag will choose less like this') })}>Less like this</Item>}
-      {downloadable(track) && (here ? <Item icon="trash" onClick={act(() => { dropDownloads([track]); ui.say('Removed from this ' + thisDevice) })}>Remove download</Item>
+      {downloadable(track, premium) && (here ? <Item icon="trash" onClick={act(() => { dropDownloads([track]); ui.say('Removed from this ' + thisDevice) })}>Remove download</Item>
         : coming ? <Item icon="close" onClick={act(() => stopDownloads([track]))}>Stop downloading</Item> : <Item icon="download" onClick={act(() => askDownload({ title: track.title, tracks: [track] }))}>Download</Item>)}
-      {track.videoId && !copyOf(track) && (ytmApp ? <Item icon="download" onClick={act(() => void call('ytm.app', { videoId: track.videoId }).catch(e => ui.say(e.message)))}>Download in the YouTube Music app</Item>
+      {track.videoId && !downloadable(track) && !copyOf(track) && (ytmApp ? <Item icon="download" onClick={act(() => void call('ytm.app', { videoId: track.videoId }).catch(e => ui.say(e.message)))}>Download in the YouTube Music app</Item>
         : <Item icon="download" onClick={() => ui.set({ sheet: { name: 'save', title: track.title, tracks: [track], page: { videoId: track.videoId! } } })}>Download</Item>)}
       {track.albumId && <Item icon="library" onClick={() => ui.go({ name: 'collection', id: track.albumId!, kind: 'album', title: track.album ?? 'Album', art: track.art })}>Go to album</Item>}
       {track.artistId && <Item icon="user" onClick={() => ui.go({ name: 'collection', id: track.artistId!, kind: 'artist', title: track.artist })}>Go to artist</Item>}

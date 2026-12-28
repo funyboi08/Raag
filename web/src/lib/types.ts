@@ -51,7 +51,14 @@ export interface Shelf {
   strap?: string
   layout: 'cards' | 'songs'
   items: Card[]
+  /** There are more of these. */
+  next?: string
+  /** The page with all of them. */
+  more?: { id: string; params?: string }
 }
+
+/** One part of a long list. */
+export interface Part { items: Card[]; next?: string }
 
 export interface Mood {
   title: string

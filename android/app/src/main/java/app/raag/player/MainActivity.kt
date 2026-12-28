@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.media.AudioManager
 import android.media.audiofx.AudioEffect
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -31,6 +32,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -40,6 +42,8 @@ import android.widget.LinearLayout
 import android.window.OnBackInvokedDispatcher
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ProfileStore
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -52,6 +56,8 @@ import java.util.concurrent.Executors
 private const val APP = "https://appassets.androidplatform.net"
 // YouTube Music's smallest page. Its home page keeps the player waiting while it draws covers that nobody sees.
 private const val HOME = "https://music.youtube.com/moods_and_genres"
+// The one page that YouTube Music itself keeps on the device. It opens without internet, and plays what was downloaded.
+private const val START = "https://music.youtube.com/"
 private const val YT_APP = "com.google.android.apps.youtube.music"
 private const val SIGN_IN = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F"
 
@@ -89,6 +95,12 @@ class MainActivity : Activity() {
     private val work = Executors.newFixedThreadPool(3)
     private var toUi: JavaScriptReplyProxy? = null
     private var engineReady = false
+    /**
+     * YouTube Music offers its own Download, for Premium, on its website for computers and not on the one for phones. So with
+     * Premium the player page is that one, the same thing Chrome's "Desktop site" switch does. Anyone else keeps the page for phones.
+     */
+    private var wide = false
+    private var changes = 0
     private var isPremium = false
     private val pending = ArrayDeque<Triple<String, String, String>>()
     private var chooser: ValueCallback<Array<Uri>>? = null
@@ -133,6 +145,7 @@ class MainActivity : Activity() {
         link = Link(applicationContext) { name, data -> event(name, data) }
         root = FrameLayout(this)
         fastScreen()
+        wide = prefs.getBoolean("wide", false)
         makeEngine()
         makeInterface()
         paint(startDark())
@@ -189,7 +202,7 @@ class MainActivity : Activity() {
     private fun startEngine() {
         if (engineStarted || isDestroyed) return
         engineStarted = true
-        engine.loadUrl(HOME)
+        openSite()
     }
 
     /** Phones often hold apps to a middling refresh rate. Ask for the fastest one this screen has at its present size. */
@@ -248,7 +261,8 @@ class MainActivity : Activity() {
         engine.loadUrl("about:blank")
         event("ytm.crashed", true)      // The interface then loads the song again when someone presses play.
     }
-    private fun unpark() { parked = false; engine.loadUrl(HOME) }
+    private fun unpark() { parked = false; openSite() }
+    private fun openSite() = engine.loadUrl(if (getSystemService(ConnectivityManager::class.java).activeNetwork == null) START else HOME)
 
     override fun onDestroy() {
         unregisterReceiver(unplugged); unregisterReceiver(downloaded)
@@ -284,14 +298,26 @@ class MainActivity : Activity() {
         settings.allowContentAccess = false
     }
 
+    private fun dress(v: WebView) {
+        val chrome = Regex("Chrome/(\\d+)").find(WebSettings.getDefaultUserAgent(this))?.groupValues?.get(1) ?: "140"
+        v.settings.userAgentString = if (wide) "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chrome.0.0.0 Safari/537.36" else null
+        if (wide && WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) WebSettingsCompat.setUserAgentMetadata(v.settings, UserAgentMetadata.Builder().setMobile(false).setPlatform("Linux").build())
+    }
+
+    private fun changeSite(to: Boolean) { wide = to; prefs.edit().putBoolean("wide", to).apply(); dress(engine) }
+
     private fun buildEngineView(): AwakeWebView {
         val v = webView()
+        dress(v)
         CookieManager.getInstance().setAcceptThirdPartyCookies(v, true)
         // Only YouTube Music's own page can reach this listener.
         WebViewCompat.addWebMessageListener(v, "raagEngine", setOf("https://music.youtube.com")) { _, message, _, isMain, _ ->
             val text = message.data ?: return@addWebMessageListener
             if (!isMain || isDestroyed || v !== engine) return@addWebMessageListener
             if (text.startsWith("{\"type\":\"ready\"")) {
+                val about = runCatching { JSONObject(text) }.getOrDefault(JSONObject()); val premium = about.optBoolean("premium")
+                // Without internet the page cannot know, so it stays as it is.
+                if (premium != wide && !about.optBoolean("away") && changes < 2) { changes++; changeSite(premium); openSite(); return@addWebMessageListener }
                 engineReady = true
                 runCatching { isPremium = JSONObject(text).optBoolean("premium", false) }
                 updateAwake()
@@ -314,8 +340,10 @@ class MainActivity : Activity() {
             override fun onPageStarted(view: WebView, url: String, icon: android.graphics.Bitmap?) { if (view === engine) engineReady = false }
             override fun onReceivedError(view: WebView, r: WebResourceRequest, e: WebResourceError) {
                 if (!r.isForMainFrame || view !== engine) return
+                // Wi-Fi without internet looks like a connection until a page fails.
+                if (r.url.toString() == HOME) { main.post { if (!isDestroyed && view === engine) engine.loadUrl(START) }; return }
                 while (pending.isNotEmpty()) fail(pending.removeFirst().first, "Could not reach YouTube Music. Check your connection.")
-                main.postDelayed({ if (!engineReady && !isDestroyed) engine.loadUrl(HOME) }, 8000)
+                main.postDelayed({ if (!engineReady && !isDestroyed) openSite() }, 8000)
             }
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (isDestroyed || view !== engine) return true
@@ -330,7 +358,7 @@ class MainActivity : Activity() {
                 engineBox.addView(engine, LinearLayout.LayoutParams(-1, 0, 1f))
                 if (!wasTop) coverEngine(true)
                 updateAwake()
-                engine.loadUrl(HOME)
+                openSite()
                 event("ytm.crashed", true)
                 return true
             }
@@ -408,7 +436,7 @@ class MainActivity : Activity() {
     private val loader by lazy {
         WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
-            .addPathHandler("/device-art/") { id -> device.art(id)?.let { WebResourceResponse("image/jpeg", null, it) } }
+            .addPathHandler("/device-art/") { address -> kept.picture { device.art(address) } }
             // The rest of the address is the cover's own, on the web.
             .addPathHandler("/cover/") { address -> kept.picture(address) }
             .build()
@@ -449,14 +477,14 @@ class MainActivity : Activity() {
         coverEngine(false)
         engineBox.bringToFront()
         // Google's own sign-in page. Raag never sees what is typed there.
-        if (signIn) { engineReady = false; engine.loadUrl(SIGN_IN) }
+        if (signIn) { engineReady = false; changes = 0; changeSite(false); engine.loadUrl(SIGN_IN) }
     }
 
     private fun hideEngine() {
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(root.windowToken, 0)
         ui.bringToFront()
         coverEngine(true)
-        if (Uri.parse(engine.url ?: "").host != "music.youtube.com") { engineReady = false; engine.loadUrl(HOME) }
+        if (Uri.parse(engine.url ?: "").host != "music.youtube.com") { engineReady = false; openSite() }
     }
 
     // Messages
@@ -491,7 +519,7 @@ class MainActivity : Activity() {
             }
             "ytm.show" -> { showEngine(p.optBoolean("signIn")); reply(id) }
             "ytm.hide" -> { if (engineOnTop()) hideEngine(); reply(id) }
-            "ytm.reload" -> { engineReady = false; isPremium = false; updateAwake(); engine.loadUrl(HOME); reply(id) }
+            "ytm.reload" -> { engineReady = false; isPremium = false; updateAwake(); openSite(); reply(id) }
             "ytm.signOut" -> {
                 engineReady = false
                 isPremium = false
@@ -505,7 +533,8 @@ class MainActivity : Activity() {
                     }
                 }
                 WebStorage.getInstance().deleteOrigin("https://music.youtube.com")
-                jar.flush(); engine.loadUrl(HOME); reply(id)
+                changes = 0; changeSite(false)
+                jar.flush(); openSite(); reply(id)
             }
             "service.open" -> {
                 val s = p.optString("service")

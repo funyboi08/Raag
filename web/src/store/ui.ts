@@ -30,7 +30,7 @@ interface UI {
   full: boolean
   sheet: Sheet | null
   toast: ({ text: string; key: number } & Note) | null
-  account: { ready: boolean; failed: boolean; signedIn: boolean; name: string; photo: string; premium: boolean; id: string }
+  account: { ready: boolean; failed: boolean; signedIn: boolean; name: string; photo: string; premium: boolean; /** YouTube Music lets this account download songs inside Raag. */ keeps?: boolean; id: string }
   go(route: Route): void
   tab(tab: Tab): void
   back(): boolean
