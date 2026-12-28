@@ -2,6 +2,18 @@
 
 Newest first. Downloads are under [Releases](../../releases). Only the versions marked with a download were kept as finished apps.
 
+## 1.7.2, 28 December 2026
+
+Mac and Android
+
+- **YouTube Music songs inside Raag, with Premium:** Download on a song or a whole playlist now saves it in Raag, and it plays there without internet, also after Raag was closed. No second app is needed. Raag presses YouTube Music's own Download button, so YouTube's rules stay: it needs Premium, and YouTube lets each song play for 30 days without internet
+- **Songs you play are kept:** after ten seconds of listening a song stays on your device and starts at once the next time. This works for free songs, and with Premium for YouTube Music's songs too. Settings, Downloads turns it off for YouTube Music's songs, and Settings, Storage clears them
+- **All of your YouTube Music:** Library shows your playlists, songs, albums, artists, uploads and history. Search goes on past the first twenty results, long playlists load to the end, and an artist's page opens all songs, albums and videos
+- **Playlists open at once:** on Wi-Fi, Raag reads your playlists ahead once a day, so they open complete, also without internet
+- Android: the lock screen shows the progress bar and the times, and they stay right after a jump or a pause
+- Android: smoother scrolling and a smoother player. Live blur is off unless you choose Full blur in Settings, Glass
+- Android: with Premium, Raag opens YouTube Music's website for computers in the background, because only that one offers Download
+
 ## 1.7.1, 28 December 2026
 
 Mac and Android
