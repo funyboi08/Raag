@@ -17,9 +17,10 @@ export function install() {
   setInterval(() => { if (!now.on) return; now.at += 0.5; emit('ytm.time', { at: now.at, of: now.of, videoId: now.id }); if (now.at >= now.of) { now.on = false; emit('ytm.state', { state: 'ended', ad: false, videoId: now.id }) } }, 500)
   const state = (s: string) => emit('ytm.state', { state: s, ad: false, videoId: now.id })
   const here = new Map<string, Track>(), held = () => emit('ytm.held', { sure: true, songs: [...here.values()].map(track => ({ track, state: 'here' })) })
-  const answer = (m: string, p: any): any => {
+  const answer = async (m: string, p: any): Promise<any> => {
     switch (m) {
-      case 'status': return new URLSearchParams(location.search).has('devices') ? { signedIn: true, name: 'Example', photo: '', premium: true, keeps: true, id: 'example' } : { signedIn: false, name: '', photo: '', premium: false, id: '' }
+      // ?slow=8000 answers as late as YouTube's page does right after opening.
+      case 'status': await new Promise(r => setTimeout(r, +(new URLSearchParams(location.search).get('slow') ?? 0))); return new URLSearchParams(location.search).has('devices') ? { signedIn: true, name: 'Example', photo: '', premium: true, keeps: true, id: 'example' } : { signedIn: false, name: '', photo: '', premium: false, id: '' }
       case 'home': return { shelves: home }
       case 'search': return film(p.query) ?? [{ title: 'Songs', layout: 'songs', items: tracks.slice(0, 20).map(song), next: '1' }]
       case 'suggest': { const q = p.query.toLowerCase(); return { words: NAMES.filter(n => n.toLowerCase().includes(q)).map(n => n.toLowerCase()).slice(0, 5), items: tracks.filter(t => t.title.toLowerCase().includes(q)).slice(0, 4).map(song) } }

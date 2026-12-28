@@ -318,6 +318,7 @@ class MainActivity : Activity() {
                 val about = runCatching { JSONObject(text) }.getOrDefault(JSONObject()); val premium = about.optBoolean("premium")
                 // Without internet the page cannot know, so it stays as it is.
                 if (premium != wide && !about.optBoolean("away") && changes < 2) { changes++; changeSite(premium); openSite(); return@addWebMessageListener }
+                if (premium == wide) changes = 0
                 engineReady = true
                 runCatching { isPremium = JSONObject(text).optBoolean("premium", false) }
                 updateAwake()
@@ -327,7 +328,11 @@ class MainActivity : Activity() {
                     val m = JSONObject(text)
                     if (m.optString("type") == "reply" && m.optBoolean("ok")) {
                         val r = m.optJSONObject("result")
-                        if (r != null && r.has("premium")) { isPremium = r.optBoolean("premium", false); updateAwake() }
+                        if (r != null && r.has("premium")) {
+                            isPremium = r.optBoolean("premium", false); updateAwake()
+                            // The page can find out late that this account has Premium. Only the website for computers then offers Download.
+                            if (isPremium && !wide && changes < 2 && !PlaybackService.isRunning) { changes++; changeSite(true); openSite() }
+                        }
                     }
                 }
             }

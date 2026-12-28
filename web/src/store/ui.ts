@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { lastAccount } from '../lib/lastHome'
 import type { Card, CardKind, ImportedList, Mood } from '../lib/types'
 
 export type Tab = 'home' | 'search' | 'library' | 'create'
@@ -47,7 +48,8 @@ export const useUI = create<UI>((set, get) => ({
   full: false,
   sheet: null,
   toast: null,
-  account: { ready: false, failed: false, signedIn: false, name: '', photo: '', premium: false, id: '' },
+  // YouTube Music's page takes some seconds to say who is signed in. Until then Raag goes by what this account could do the last time.
+  account: { ready: false, failed: false, signedIn: false, name: '', photo: '', premium: false, keeps: lastAccount().keeps, id: '' },
   go(route) {
     const { stack } = get()
     const kept = stack.map((e, i) => (i === stack.length - 1 ? { ...e, top: scroller()?.scrollTop ?? 0 } : e))

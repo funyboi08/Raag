@@ -236,7 +236,7 @@ const methods: Record<string, (p: any) => any> = {
       } catch { /* The name is a nicety. */ }
     }
     // The same for this account on every device, so Raag on your phone and on your Mac can recognise each other.
-    return { signedIn, name, photo, premium: premium(), keeps: downloads(), id: signedIn ? String(cfg?.get('DATASYNC_ID') ?? '') : '' }
+    return { signedIn, name, photo, premium: premium(), keeps: premium(), id: signedIn ? String(cfg?.get('DATASYNC_ID') ?? '') : '' }
   },
   home: async ({ next }) => parse.home(await ask('/browse', next ? { continuation: next } : { browseId: 'FEmusic_home' })),
   search: async ({ query, filter }) => parse.search(await ask('/search', { query, ...(FILTERS[filter] ? { params: FILTERS[filter] } : {}) })),

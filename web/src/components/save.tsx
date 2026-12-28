@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { call, platform } from '../lib/bridge'
+import { away } from '../lib/online'
 import { plural } from '../lib/text'
 import type { Track } from '../lib/types'
 import { useLibrary } from '../store/library'
@@ -25,7 +26,13 @@ function sort(tracks: Track[]) {
 
 /** The Download button. Free songs come right away, and with Premium so do YouTube Music's. Anything else needs a word or two first. */
 export function askDownload(asked: Asked) {
-  const { free, theirs } = sort(asked.tracks)
+  const { free, theirs } = sort(asked.tracks), { ready, failed } = useUI.getState().account
+  // Right after opening, YouTube Music has not said yet what this account may do. Raag waits for that instead of guessing.
+  if (theirs.length && !ready && !failed && !away()) {
+    say('One moment, YouTube Music is still opening')
+    const off = useUI.subscribe(s => { if (s.account.ready || s.account.failed) { off(); clearTimeout(end); askDownload(asked) } }), end = setTimeout(off, 60_000)
+    return
+  }
   if (!free.length || theirs.length) return useUI.getState().set({ sheet: { name: 'save', ...asked } })
   const n = download(free), { wait } = useDownloads.getState()
   say(!n ? `${asked.tracks.length === 1 ? `“${asked.title}” is` : 'These songs are'} saved on this ${thisDevice}` : wait === 'wifi' ? 'Waiting for Wi-Fi' : wait === 'away' ? 'Starts when you are back online' : n === 1 && asked.tracks.length === 1 ? `Downloading “${asked.title}”` : `Downloading ${plural(n, 'song')}`)
@@ -55,8 +62,8 @@ export function Save({ title, tracks, page, playlistId }: Asked) {
         <div className="sheet-actions"><button type="button" className="btn primary" onClick={() => { close(); askDownload({ title, tracks: free }) }}>Download {plural(free.length, 'song')}</button></div></>}
       {theirs.length > 0 && <section aria-label="YouTube Music">
         <h3 className="field-label">{plural(theirs.length, 'song')} from YouTube Music</h3>
-        <p className="note">{signedIn ? 'YouTube Music lets this account download songs only in its own app, and only with Premium.' : `Sign in to a YouTube Music account with Premium, and ${theirs.length === 1 ? 'this song downloads' : 'these download'} right here in Raag.`} {!signedIn ? '' : page ? `Open ${tracks.length === 1 ? 'it' : 'the list'} there and press Download.${mac}`
-          : `Raag can put ${theirs.length === 1 ? 'it' : 'them'} in a private playlist in your YouTube Music. Then press Download there.${mac}`}</p>
+        <p className="note">{signedIn ? 'This account has no YouTube Premium, and YouTube allows downloads only with it. With Premium, songs download right here in Raag.' : `Sign in to a YouTube Music account with Premium, and ${theirs.length === 1 ? 'this song downloads' : 'these download'} right here in Raag.`} {!signedIn ? '' : page ? `If another account of yours has Premium, open ${tracks.length === 1 ? 'the song' : 'the list'} in ${place} and press Download there.${mac}`
+          : `Raag can also put ${theirs.length === 1 ? 'it' : 'them'} in a private playlist in your YouTube Music.${mac}`}</p>
         {put !== undefined && <div className="progress glass" role="status"><span>{put ? `${put.toLocaleString()} of ${plural(theirs.length, 'song')} are there` : 'Making the playlist'}</span><i style={{ transform: `scaleX(${put / theirs.length})` }} /></div>}
         <div className="sheet-actions">
           {signedIn && page ? <button type="button" className={free.length ? 'btn' : 'btn primary'} onClick={() => void open(page)}>Open in {place}</button>

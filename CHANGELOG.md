@@ -2,6 +2,14 @@
 
 Newest first. Downloads are under [Releases](../../releases). Only the versions marked with a download were kept as finished apps.
 
+## 1.7.3, 28 December 2026
+
+Mac and Android
+
+- Fixed: right after opening Raag, Download pointed to the YouTube Music app, also for accounts with Premium. Raag now remembers what your account can do, and waits a moment when it does not know yet
+- A song's menu always says Download. Without Premium, it explains what is needed
+- Fixed: a song that finished downloading just before Raag was closed was missing under Downloads
+
 ## 1.7.2, 28 December 2026
 
 Mac and Android

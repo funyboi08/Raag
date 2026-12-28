@@ -25,7 +25,7 @@ export function newAccount(who: string): boolean {
 }
 
 const NAME = 'raag.name'
-type Who = { signedIn: boolean; name: string; photo: string; premium: boolean; id: string }
+type Who = { signedIn: boolean; name: string; photo: string; premium: boolean; keeps?: boolean; id: string }
 /** Without internet YouTube Music cannot say who is signed in, so Raag shows who it was the last time. It holds no sign-in. */
 export const remember = (a: Who) => { try { if (a.signedIn) localStorage.setItem(NAME, JSON.stringify(a)); else localStorage.removeItem(NAME) } catch { /* Only the name is missing then. */ } }
 export function lastAccount(): Partial<Who> { try { return JSON.parse(localStorage.getItem(NAME) ?? '{}') } catch { return {} } }

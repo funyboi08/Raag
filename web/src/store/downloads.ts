@@ -109,7 +109,8 @@ function next(t: Coming, ok: boolean, never = false) {
   // It gets a second chance after the others.
   if (!ok && !never && !again.has(name)) { again.add(name); put([...rest, t]); set({ part: 0 }); return void setTimeout(go, 2000) }
   again.delete(name)
-  if (ok) list(t)
+  // Written down before it leaves the line, so closing Raag right now does not lose that someone asked for it.
+  if (ok) { list(t); void save('kept', useLibrary.getState().kept).catch(() => {}) }
   if (!t.quiet) { if (ok) done.push(t); else if (never) refused++; else failed++ }
   put(rest)
   go()
