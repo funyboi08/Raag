@@ -10,7 +10,7 @@ import { drawn } from '../lib/cover'
 import { lastHome } from '../lib/lastHome'
 import { pages } from '../lib/pages'
 import { plural } from '../lib/text'
-import { dropDownloads, stopDownloads } from '../store/downloads'
+import { dropDownloads, keeps, stopDownloads } from '../store/downloads'
 import { useLibrary } from '../store/library'
 import { current, usePlayer } from '../store/player'
 import { useLink, useOutputs } from '../store/link'
@@ -161,7 +161,7 @@ function Storage() {
   }
   return (
     <Group title="Storage">
-      <Clear title="Saved songs" sure={!kept ? 'Press again to delete the songs that were not saved completely.' : kept === 1 ? 'Press again to delete the saved song. It needs internet again after that.' : `Press again to delete all ${kept} saved songs. They need internet again after that.`} none={!kept && !sizes?.songs} run={() => clear('songs')}>{kept ? `${plural(kept, 'song')}${sizes ? `, ${size(sizes.songs)}` : ''}. They start at once and play without internet` : 'Free songs you listen to are kept here, and then play without internet'}</Clear>
+      <Clear title="Saved songs" sure={!kept ? 'Press again to delete the songs that were not saved completely.' : kept === 1 ? 'Press again to delete the saved song. It needs internet again after that.' : `Press again to delete all ${kept} saved songs. They need internet again after that.`} none={!kept && !sizes?.songs} run={() => clear('songs')}>{kept ? `${plural(kept, 'song')}${sizes ? `, ${size(sizes.songs)}` : ''}. They start at once and play without internet` : `${keeps() ? 'Songs' : 'Free songs'} you listen to are kept here, and then play without internet`}</Clear>
       <Clear title="Pages and covers" sure="Press again to delete the saved pages and covers. They load again when you open them." run={() => clear('pages')}>{sizes ? `${size(sizes.pages)}, kept so they open faster and without internet` : 'Kept so they open faster and without internet'}</Clear>
     </Group>
   )
