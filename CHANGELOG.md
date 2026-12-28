@@ -2,6 +2,18 @@
 
 Newest first. Downloads are under [Releases](../../releases). Only the versions marked with a download were kept as finished apps.
 
+## 1.7.1, 28 December 2026
+
+Mac and Android
+
+- **Add songs from inside a playlist:** open any playlist, also an imported one, and press Add songs. Search, then press a song to add it. A second press takes it back. The search looks on your device, on YouTube Music and in free music.
+  - Signed in to YouTube Music, this also works for the playlists you made there, and Add to playlist lists them too
+  - Someone else's YouTube playlist is first copied to Raag in full, because only its owner can change it
+- **Download:** every song and playlist has a Download button. Free songs are saved in Raag and play without internet. A bar shows how far it is, and Stop ends it.
+  - Downloads go on after a restart or a lost connection. On a phone they wait for Wi-Fi, unless you change that in Settings
+  - Only YouTube Music itself may download its songs, with Premium. Raag opens the song or playlist there, and can first put a playlist of yours into your YouTube Music as a private one
+- Jump back in on Home shows how many songs your lists have now.
+
 ## 1.7, 28 December 2026
 
 Mac and Android

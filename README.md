@@ -23,7 +23,7 @@ One glass music player for macOS and Android. It plays YouTube Music, brings in 
 | Sound on several speakers | A Mac can play on more than one at once, with a switch for each |
 | To know what the app does | Open code, no tracking and no Raag account |
 
-**Where the big apps are ahead.** They have their own catalogue, let you download its songs, and run on iPhone and Windows. Raag does none of that. Most of its songs come from YouTube Music, so YouTube's ads and Premium rules apply, and a change there can break parts of Raag.
+**Where the big apps are ahead.** They have their own catalogue, let you download its songs, and run on iPhone and Windows. Raag does not. It can save free songs, but most of its songs come from YouTube Music, so YouTube's ads and Premium rules apply, and a change there can break parts of Raag.
 
 ## Do I need to sign in?
 
@@ -64,6 +64,7 @@ On a Mac, searching and playing full songs without an account was tested too.
 - **Free music:** live radio, Audius songs and Internet Archive recordings, without an account and in the background
 - **Shows the source:** the player names where each song comes from, and tells you when YouTube Music may show ads
 - **Import playlists** from a Spotify, Apple Music or YouTube Music link, or from a CSV, M3U or text file
+- **Add songs** from inside any playlist, also an imported one, with one press each
 - **Your own files:** MP3, FLAC and more from your phone or Mac, in the same player
 - **Devices:** see each connected speaker and pair of headphones by name and choose where the music plays. A Mac can play on several at once.
 - **Mac and phone together:** pick up the last song on the other device, or play the same song on both and control it from either one
@@ -71,7 +72,8 @@ On a Mac, searching and playing full songs without an account was tested too.
 - **Lyrics and Up next**, a swipe apart
 - **Smart next song:** when a queue ends, Raag chooses by what you finish, skip and like, and says why
 - **Shuffle** as a switch that stays on or off
-- **Without internet:** free songs you have listened to, your own files, and pages you have seen
+- **Download** free songs and whole playlists of them. For YouTube Music's songs, Raag opens YouTube Music, which can download them with Premium.
+- **Without internet:** free songs you downloaded or listened to, your own files, and pages you have seen
 - **Search history** for songs, artists, albums and playlists
 - **Settings:** light and dark, glass blur, audio quality, data saver, sleep timer, equaliser on Android
 - **The day in raags:** Home shows the raag of the hour. Press it for all eight, each with a short note, film songs based on it and classical recordings.
@@ -155,13 +157,15 @@ Install the new version over the old one, in any of these ways. Your library and
 
 Raag then finds each song, looking at your own files first and YouTube Music second. You can play the list while it works.
 
+**Add songs to a playlist.** Open it and press Add songs at the top of the list. Search and press each song you want. Press it again to take it back. This works for playlists you made in Raag, imported ones, and, once you sign in, your own on YouTube Music. A playlist by someone else is copied to Raag first.
+
 **Songs on this device.** On a Mac, choose your music folders. On Android, allow access to music.
 
 **Move by hand.** Swipe the small player up to open it and pull it down to close it. Swipe the cover for the next or previous song. Pull the panel up for Lyrics and Up next, and swipe sideways between the two.
 
 **Smart next song.** When a queue ends, Raag goes on with songs that fit. It looks at which songs you finish, skip and like, most of all in the last few minutes, and begins once you have heard about ten. Up next gives the reason for each song. In a song's menu, Less like this keeps that song from coming by itself again. Settings, Playback has the switch, and Forget my taste. Playlists, and songs you add with Play next, keep their order.
 
-**Without internet.** Library, Available offline lists all that plays without internet: your own files, and free songs you have listened to for half a minute. YouTube Music's songs always need internet. Settings, Storage shows how much is kept, and clears it.
+**Without internet.** Library, Available offline lists all that plays without internet: your own files, free songs you downloaded, and free songs you have listened to for half a minute. YouTube Music's songs always need internet. Settings, Storage shows how much is kept, and clears it.
 
 **Devices.** Press the name under the play button (on the Mac also the device icon in the player bar), or open Settings, Devices.
 
@@ -177,7 +181,9 @@ Raag then finds each song, looking at your own files first and YouTube Music sec
 - Audio quality: automatic, low or high, set apart for Wi-Fi and mobile data on Android. High gives 256 kb/s with YouTube Premium. Without Premium it is the same as automatic.
 - Data saver, sleep timer, similar songs when a queue ends, cache, and the phone's own equaliser
 
-**Downloads.** Library, then Downloads. Paste an https link to an audio file you are allowed to keep, such as an MP3 or FLAC. Raag saves it in `Music/Raag` and plays it offline. YouTube does not let other apps save its songs. For those, a song's menu on Android has "Download in the YouTube Music app", which needs Premium.
+**Downloads.** Press the download button on a playlist or album, or Download in a song's menu. Free songs are saved in Raag, one after the other, and Library, Downloads lists them. On Android they wait for Wi-Fi unless you turn that off in Settings. YouTube does not let other apps save its songs. For those, Raag opens the song or playlist in YouTube Music, where you press Download. That needs Premium. A playlist you made or imported in Raag can first be put into your YouTube Music as a private playlist.
+
+You can also paste an https link to an audio file you are allowed to keep, such as an MP3 or FLAC, on the Downloads page. Raag saves it in `Music/Raag`.
 
 **Keys on the Mac.** Space plays and pauses, Command with the left or right arrow changes song, Escape goes back. Media keys work too.
 
@@ -259,6 +265,6 @@ Raag comes without any warranty. These are the terms in short; the [LICENSE](LIC
 
 The layout follows [Spotify Liquid glass UI](https://www.figma.com/community/file/1515049646126843083/spotify-liquid-glass-ui) by mehdi, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Colours, type, icon and code are Raag's own. Raag is an unofficial app. It is not made or approved by YouTube, Spotify, Apple, Amazon, Audius, the Internet Archive, All India Radio or Radio Paradise.
 
-Free songs and recordings belong to the people who made them. Raag plays them from the site that offers them. Once you have listened to a song or recording for half a minute, Raag keeps a copy on your own device, so it starts at once and plays without internet. The copy stays there until you clear it in Settings, and Raag does not share it. Live radio is never saved. From the Internet Archive it lists only items with a Creative Commons licence, and concerts by bands that allow sharing.
+Free songs and recordings belong to the people who made them. Raag plays them from the site that offers them. Once you have listened to a song or recording for half a minute, or pressed Download, Raag keeps a copy on your own device, so it starts at once and plays without internet. The copy stays there until you remove it, and Raag does not share it. Live radio is never saved. From the Internet Archive it lists only items with a Creative Commons licence, and concerts by bands that allow sharing.
 
 Fonts and libraries made by others keep their own licences, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

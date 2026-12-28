@@ -56,7 +56,7 @@ export function Save({ title, tracks, page, playlistId }: Asked) {
       {theirs.length > 0 && <section aria-label="YouTube Music">
         <h3 className="field-label">{plural(theirs.length, 'song')} from YouTube Music</h3>
         <p className="note">Only YouTube Music itself may download {theirs.length === 1 ? 'this song' : 'these'}, with Premium. {page ? `Open ${tracks.length === 1 ? 'it' : 'the list'} there and press Download.${mac}`
-          : `Raag can put them in a private playlist in your YouTube Music. Then press Download there.${mac}`}</p>
+          : `Raag can put ${theirs.length === 1 ? 'it' : 'them'} in a private playlist in your YouTube Music. Then press Download there.${mac}`}</p>
         {put !== undefined && <div className="progress glass" role="status"><span>{put ? `${put.toLocaleString()} of ${plural(theirs.length, 'song')} are there` : 'Making the playlist'}</span><i style={{ transform: `scaleX(${put / theirs.length})` }} /></div>}
         <div className="sheet-actions">
           {page ? <button type="button" className={free.length ? 'btn' : 'btn primary'} onClick={() => void open(page)}>Open in {place}</button>
