@@ -319,6 +319,7 @@ input::placeholder { color: var(--text-3) }
 .menu-item { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 0 6px; border-radius: 14px; font-size: 16.500px }
 .menu-item .icon { color: var(--text-2) } .menu-item .art { width: 40px }
 .menu-item.danger, .menu-item.danger .icon { color: var(--danger) }
+.sheet-scroll.pick { height: 46vh; max-height: none; margin-top: 6px } .pick .menu-item { min-height: 58px; text-align: left } .pick .field-label { font-weight: 400; margin-bottom: 4px } .picked .icon { color: var(--accent) } .menu-item[aria-busy] { opacity: .5 }
 .sheet-actions { display: flex; gap: 10px; margin-top: 18px }
 .sheet-actions .btn { flex: 1 }
 .btn { height: 48px; padding: 0 22px; border-radius: 24px; background: rgb(var(--ink) / .1); font-weight: 580; text-align: center; white-space: nowrap; flex: none; transition: transform .18s var(--spring) }

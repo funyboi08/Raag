@@ -201,8 +201,23 @@ export function collection(r: Any, id: string): Collection {
   return {
     id, kind, title: text(head?.title), subtitle: by || text(head?.subtitle), detail: by ? text(head?.subtitle) : text(head?.secondSubtitle) || undefined,
     description: text(head?.description?.musicDescriptionShelfRenderer?.description ?? head?.description) || undefined,
-    art: cover, tracks, shelves: others, next: nextToken(main, main?.contents),
+    art: cover, tracks, shelves: others, next: nextToken(main, main?.contents), ...(side?.musicEditablePlaylistDetailHeaderRenderer ? { own: true } : {}),
   }
+}
+
+/** The account's playlists. Only one that the account made has Edit in its menu. */
+export function library(r: Any): Card[] {
+  const own = new Set((firstTab(r)?.contents ?? []).flatMap((s: Any) => s.gridRenderer?.items ?? s.itemSectionRenderer?.contents?.flatMap((c: Any) => c.gridRenderer?.items ?? []) ?? []).map((i: Any) => i.musicTwoRowItemRenderer)
+    .filter((i: Any) => i?.menu?.menuRenderer?.items?.some((m: Any) => m.menuNavigationItemRenderer?.navigationEndpoint?.playlistEditorEndpoint)).map((i: Any) => i.navigationEndpoint?.browseEndpoint?.browseId))
+  return home(r).shelves.flatMap(s => s.items).filter(i => i.kind === 'playlist').map(c => (own.has(c.id) ? { ...c, own: true } : c))
+}
+
+/* Changing a playlist. YouTube Music names it without the VL that its page has. */
+export const addition = (playlist: string, videoIds: string[]) => ({ playlistId: playlist.replace(/^VL/, ''), actions: videoIds.map(v => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: v, dedupeOption: 'DEDUPE_OPTION_DROP_DUPLICATE' })) })
+/** How many songs went in, or undefined when YouTube Music did not do it. */
+export function additions(r: Any, asked: number): number | undefined {
+  if (!/SUCCEEDED/.test(r?.status ?? '')) return undefined
+  return Array.isArray(r.playlistEditResults) ? r.playlistEditResults.filter((x: Any) => x.playlistEditVideoAddedResultData).length : asked
 }
 
 export function moreTracks(r: Any): { tracks: Track[]; next?: string } {

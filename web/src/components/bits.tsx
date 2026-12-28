@@ -60,6 +60,7 @@ const cache = new Map<string, unknown>(), old = new Set<string>(), asking = new 
 const long = new Map<string, number>(), written = new Set<string>()      // How many songs the saved copy has, when that is more than the first part.
 const eyes = new Map<string, Set<() => void>>()
 const tell = (key: string) => eyes.get(key)?.forEach(fn => fn())
+const fetchers = new Map<string, () => void>()      // How to ask again, for the pages on screen.
 let age = 0
 const watching = new Set<() => void>()
 const watchAge = (fn: () => void) => { watching.add(fn); return () => { watching.delete(fn) } }
@@ -112,8 +113,9 @@ export function useRemote<T>(key: string | null, fetcher: () => Promise<T>, keep
   useEffect(() => {
     if (!key) return
     const see = () => redraw(n => n + 1), all = eyes.get(key) ?? new Set()
-    eyes.set(key, all.add(see))
-    return () => { all.delete(see) }
+    const again = () => void ask(key, () => latest.current(), keep).catch(() => {})
+    eyes.set(key, all.add(see)); fetchers.set(key, again)
+    return () => { all.delete(see); if (fetchers.get(key) === again) fetchers.delete(key) }
   }, [key])
   useEffect(() => {
     if (!key || (cache.has(key) && !old.has(key))) return
@@ -143,6 +145,14 @@ export function useRemote<T>(key: string | null, fetcher: () => Promise<T>, keep
     /** A failed request changes what is on screen, but not the saved copy. */
     update: (v: T, save = true) => { if (key) { cache.set(key, v); tell(key); if (keep && save) keepPage(key, v) } },
   }
+}
+/** Something on this page was changed from Raag. YouTube Music needs a moment before it says so. */
+export const askAgain = (key: string) => void setTimeout(() => { if (cache.has(key)) { old.add(key); tell(key); fetchers.get(key)?.() } }, 1200)
+/** The value once it has stopped changing for a moment. */
+export function useSettled(value: string, ms: number) {
+  const [settled, set] = useState(value)
+  useEffect(() => { const t = setTimeout(() => set(value), value ? ms : 0); return () => clearTimeout(t) }, [value, ms])
+  return value ? settled : ''
 }
 /** After signing in or out: drop every answer, also the saved ones, and let whatever is on screen ask again. */
 export const forgetRemote = () => { for (const c of [cache, old, asking, long, written]) c.clear(); void pages.clear(); age++; watching.forEach(fn => fn()) }

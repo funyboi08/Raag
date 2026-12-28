@@ -15,6 +15,8 @@ export type Sheet =
   | { name: 'addTo'; tracks: import('../lib/types').Track[] }
   | { name: 'newPlaylist'; tracks?: import('../lib/types').Track[] }
   | { name: 'playlistMenu'; id: string }
+  /** `youtube`: a playlist of the account on YouTube Music, not one that Raag keeps. */
+  | { name: 'addSongs'; id: string; title: string; youtube?: boolean }
   | { name: 'sleep' } | { name: 'download' } | { name: 'devices' }
 
 /** A message with a heading. `free` offers the free music. */

@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { Art, Bars, cx, Empty, IconButton, placeIcon, Skeleton, useRemote } from '../components/bits'
+import { Art, Bars, cx, Empty, IconButton, placeIcon, Skeleton, useRemote, useSettled } from '../components/bits'
 import { Icon } from '../components/Icon'
 import { CardRow, Rail, ShelfView, TrackList } from '../components/lists'
 import { openService, SERVICES, serviceName } from '../components/sheets'
@@ -117,13 +117,6 @@ const FILTERS = [['all', 'All'], ['free', 'Free music'], ['songs', 'Songs'], ['a
 
 /** What was being looked for, so going back from an artist or album finds the results still there. */
 let looking = { text: '', done: false }
-
-/** The value once it has stopped changing for a moment. */
-function useSettled(value: string, ms: number) {
-  const [settled, set] = useState(value)
-  useEffect(() => { const t = setTimeout(() => set(value), value ? ms : 0); return () => clearTimeout(t) }, [value, ms])
-  return value ? settled : ''
-}
 
 /** The newest answer. While the next one is on its way, the one before stays, so the page never blinks. */
 function useNewest<T>(value: T | undefined, on: boolean) {
@@ -273,8 +266,8 @@ function Header({ title, subtitle, detail, art, round, bare, tracks, card, child
 function CollectionPage({ route }: { route: Extract<Route, { name: 'collection' }> }) {
   const free = route.id.startsWith('free:')
   const r = useRemote('coll:' + route.id, () => (free ? archiveItem(route.id.slice(5)) : ytm<Collection>('collection', { id: route.id, params: route.params })))
-  const [loading, setLoading] = useState(false)
-  const c = r.data
+  const [loading, setLoading] = useState(false), copying = useRef(false)
+  const c = r.data, list = route.kind === 'playlist' && !free
   const kept = useLibrary(s => s.playlists.some(p => p.sourceUrl === route.id))
   const card: Card = { kind: route.kind, id: route.id, title: c?.title || route.title, subtitle: c?.subtitle ?? '', art: c?.art ?? route.art, params: route.params }
   const more = async () => {
@@ -282,20 +275,33 @@ function CollectionPage({ route }: { route: Extract<Route, { name: 'collection' 
     setLoading(true)
     try { const m = await ytm<{ tracks: Track[]; next?: string }>('more', { next: c.next }); r.update({ ...c, tracks: [...c.tracks, ...m.tracks], next: m.tracks.length ? m.next : undefined }) } catch { r.update({ ...c, next: undefined }, false) } finally { setLoading(false) }
   }
-  const save = () => {
-    if (!c) return
-    if (kept) return useUI.getState().say('Already in your library')
-    useLibrary.getState().keep({ name: c.title, from: free ? 'free' : 'ytmusic', art: c.art, sourceUrl: route.id, tracks: c.tracks })
-    useUI.getState().say('Saved to your library')
+  /** A long list comes in parts while you scroll. A copy needs all of them. */
+  const copy = async (): Promise<Playlist | undefined> => {
+    const have = useLibrary.getState().playlists.find(p => p.sourceUrl === route.id)
+    if (have || !c || copying.current) return have
+    copying.current = true
+    if (r.fresh && c.next) useUI.getState().say('Copying the whole playlist')
+    const tracks = [...c.tracks]
+    try { for (let next = r.fresh ? c.next : undefined, i = 0; next && i < 100; i++) { const m = await ytm<{ tracks: Track[]; next?: string }>('more', { next }); tracks.push(...m.tracks); next = m.tracks.length ? m.next : undefined } } catch { /* What is here is better than nothing. */ }
+    copying.current = false
+    return useLibrary.getState().keep({ name: c.title, from: free ? 'free' : 'ytmusic', art: c.art, sourceUrl: route.id, tracks })
+  }
+  const save = async () => { if (kept) return useUI.getState().say('Already in your library'); if (await copy()) useUI.getState().say(list ? 'Saved to your library. You can add songs to it there' : 'Saved to your library') }
+  /** Only the account that made a playlist can add to it. Anyone else gets a copy in Raag to add to. */
+  const add = async () => {
+    if (c?.own) return useUI.getState().set({ sheet: { name: 'addSongs', id: route.id, title: c.title, youtube: true } })
+    const p = await copy()
+    if (p) { useUI.getState().go({ name: 'playlist', id: p.id }); useUI.getState().set({ sheet: { name: 'addSongs', id: p.id, title: p.name } }) }
   }
   return (
     <div className="screen">
       <Back />
       <Header title={card.title} subtitle={card.subtitle} detail={c?.detail} art={card.art} round={route.kind === 'artist'} tracks={c?.tracks ?? []} card={card}>
-        {route.kind !== 'artist' && <IconButton glass className={cx(kept && 'lit')} label={kept ? 'In your library' : 'Save to your library'} icon={kept ? 'check' : 'plus'} size={18} disabled={!c?.tracks.length} onClick={save} />}
+        {route.kind !== 'artist' && <IconButton glass className={cx(kept && 'lit')} label={kept ? 'In your library' : 'Save to your library'} icon={kept ? 'check' : 'plus'} size={18} disabled={!c?.tracks.length} onClick={() => void save()} />}
         <IconButton label="Add all to a playlist" icon="queue" size={22} disabled={!c?.tracks.length} onClick={() => useUI.getState().set({ sheet: { name: 'addTo', tracks: c!.tracks } })} />
       </Header>
       {!c && (r.error ? <Offline error={r.error} retry={r.retry} free={free} /> : <Skeleton rows={8} />)}
+      {c && list && (c.own || c.tracks.length > 0) && <AddRow text={c.own ? 'They also show up in YouTube Music' : 'To your own copy of this playlist, in Raag'} onPick={() => void add()} />}
       {c && c.tracks.length > 0 && <TrackList tracks={c.tracks} from={card} plain={route.kind === 'album'} onEnd={c.next && r.fresh ? more : undefined} />}
       {free && c?.description && <p className="note">{c.description}</p>}
       {c?.shelves.filter(s => s.layout === 'cards').map((s, i) => <ShelfView key={i} shelf={s} />)}
@@ -304,13 +310,16 @@ function CollectionPage({ route }: { route: Extract<Route, { name: 'collection' 
   )
 }
 
+/** The first row of a playlist. */
+const AddRow = ({ text, onPick }: { text: string; onPick(): void }) => <CardRow icon="plus" card={{ kind: 'playlist', id: 'add', title: 'Add songs', subtitle: text }} onPick={onPick} />
+
 function PlaylistPage({ id }: { id: string }) {
   const p = useLibrary(s => s.playlists.find(x => x.id === id))
   const left = useMatching(s => (s.id === id ? s.left : 0))
   useEffect(() => { if (p?.tracks.some(t => !ready(t) && !t.missing)) void matchPlaylist(id) }, [id])
   if (!p) return <div className="screen"><Back /><Empty icon="library" title="This playlist was deleted" /></div>
   const card: Card = { kind: 'playlist', id: 'raag:' + id, title: p.name, subtitle: plural(p.tracks.length, 'song'), art: p.art ?? p.tracks.find(t => t.art)?.art }
-  const missing = p.tracks.filter(t => t.missing).length
+  const missing = p.tracks.filter(t => t.missing).length, add = () => useUI.getState().set({ sheet: { name: 'addSongs', id, title: p.name } })
   const time = p.tracks.reduce((n, t) => n + (t.duration ?? 0), 0)
   return (
     <div className="screen">
@@ -320,7 +329,7 @@ function PlaylistPage({ id }: { id: string }) {
       </Header>
       {left > 0 && <div className="progress glass" role="status"><Bars /><span>Finding songs on YouTube Music. {left} to go, and you can play already.</span><i style={{ transform: `scaleX(${1 - left / Math.max(1, p.tracks.length)})` }} /></div>}
       {!left && missing > 0 && <p className="note">{plural(missing, 'song')} had no match on YouTube Music or this device.</p>}
-      {p.tracks.length ? <TrackList tracks={p.tracks} from={card} playlistId={id} /> : <Empty icon="plus" title="No songs yet" action={<button className="btn" onClick={() => useUI.getState().tab('search')}>Find songs</button>}>Search for a song, open its menu and add it here.</Empty>}
+      {p.tracks.length ? <><AddRow text="Search and add to this playlist" onPick={add} /><TrackList tracks={p.tracks} from={card} playlistId={id} /></> : <Empty icon="plus" title="No songs yet" action={<button className="btn" onClick={add}>Add songs</button>}>Search for songs and press one to add it. Every song’s menu has Add to playlist too.</Empty>}
     </div>
   )
 }

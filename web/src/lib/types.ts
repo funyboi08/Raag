@@ -39,6 +39,8 @@ export interface Card {
   art?: string
   params?: string
   track?: Track
+  /** A playlist that this account made. */
+  own?: boolean
 }
 
 /** What Search remembers: something opened from the results, or only the words that were looked for. */
@@ -69,6 +71,8 @@ export interface Collection {
   tracks: Track[]
   shelves: Shelf[]
   next?: string
+  /** A playlist that this account made, so songs can be added to it. */
+  own?: boolean
 }
 
 export interface Playlist {

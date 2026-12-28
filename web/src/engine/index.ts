@@ -218,9 +218,12 @@ const methods: Record<string, (p: any) => any> = {
   },
   collection: async ({ id, params }) => parse.collection(await ask('/browse', { browseId: id, ...(params ? { params } : {}) }), id),
   more: async ({ next }) => parse.moreTracks(await ask('/browse', { continuation: next })),
-  async library() {
-    const r = parse.home(await ask('/browse', { browseId: 'FEmusic_liked_playlists' }))
-    return r.shelves.flatMap(s => s.items).filter(i => i.kind === 'playlist')
+  library: async () => parse.library(await ask('/browse', { browseId: 'FEmusic_liked_playlists' })),
+  /** Adds songs to a playlist of this account, the way YouTube Music's own Save to playlist does. */
+  async add({ playlist, videoIds }) {
+    const n = await ask('/browse/edit_playlist', parse.addition(playlist, videoIds)).then(r => parse.additions(r, videoIds.length), () => undefined)
+    if (n === undefined) throw new Error('YouTube Music did not add this. It only allows it for playlists you made yourself.')
+    return n
   },
   async radio({ videoId }) {
     return parse.watch(await ask('/next', { videoId, playlistId: 'RDAMVM' + videoId, isAudioOnly: true })).queue

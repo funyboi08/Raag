@@ -1,16 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { call, on, platform } from '../lib/bridge'
+import { call, on, platform, ytm } from '../lib/bridge'
 import { draggable, heading, phone, Slide, stretch } from '../lib/motion'
 import { isLive } from '../lib/free'
 import { importedTrack, readLink } from '../lib/importers'
 import { later } from '../lib/later'
-import type { ImportedList, Service, Track } from '../lib/types'
+import type { Card, ImportedList, Service, Track } from '../lib/types'
 import { useLibrary } from '../store/library'
 import { matchPlaylist } from '../store/matcher'
 import { lessLike, playNext, playSong, sleepAfterSong, sleepIn, stayAwake, usePlayer } from '../store/player'
 import { onMobileData, useAbout, useSettings } from '../store/settings'
 import { useUI, type Sheet } from '../store/ui'
-import { Art, IconButton } from './bits'
+import { addOnYouTube } from '../store/youtube'
+import { Art, askAgain, IconButton, useRemote } from './bits'
 import { Icon } from './Icon'
 
 export const SERVICES: { id: Exclude<Service, 'file'>; name: string; color: string }[] = [
@@ -23,6 +24,7 @@ export const serviceName = (id: string) => SERVICES.find(s => s.id === id)?.name
 
 const Import = later(() => import('./import').then(m => m.Import))
 const Devices = later(() => import('./devices').then(m => m.Devices))
+const AddSongs = later(() => import('./addSongs').then(m => m.AddSongs))
 
 /** Slides up from the foot of a phone, and can be pulled back down. On a wide window it opens in the middle. */
 export function Sheets() {
@@ -69,6 +71,7 @@ export function Sheets() {
         {shown.name === 'addTo' && <AddTo tracks={shown.tracks} />}
         {shown.name === 'newPlaylist' && <NewPlaylist tracks={shown.tracks} />}
         {shown.name === 'playlistMenu' && <PlaylistMenu id={shown.id} />}
+        {shown.name === 'addSongs' && <AddSongs key={shown.id} {...shown} />}
         {shown.name === 'sleep' && <SleepTimer />}
         {shown.name === 'download' && <Download />}
         {shown.name === 'devices' && <><Head title="Devices" /><Devices /></>}
@@ -109,14 +112,25 @@ function TrackMenu({ track, playlistId, index }: { track: Track; playlistId?: st
 }
 
 function AddTo({ tracks }: { tracks: Track[] }) {
-  const playlists = useLibrary(s => s.playlists), ui = useUI.getState()
+  const playlists = useLibrary(s => s.playlists), signedIn = useUI(s => s.account.signedIn), ui = useUI.getState()
+  const theirs = tracks.some(t => t.videoId), remote = useRemote(signedIn && theirs ? 'library' : null, () => ytm<Card[]>('library'))
+  // The ones this account made. If YouTube Music no longer says which those are, all but the ones it fills by itself.
+  const lists = remote.data?.some(c => c.own) ? remote.data.filter(c => c.own) : remote.data?.filter(c => !/^VL(LM|SE|RD)/.test(c.id)) ?? []
+  const send = async (c: Card) => {
+    ui.set({ sheet: null })
+    if (tracks.length > 50) ui.say(`Adding to ${c.title}`)
+    try { const n = await addOnYouTube(c.id, tracks); ui.say(n ? `Added to ${c.title} on YouTube Music` : `Already in ${c.title}`); askAgain('coll:' + c.id) } catch (e) { ui.say((e as Error).message) }
+  }
   return (
     <>
       <Head title="Add to playlist" />
       <Item icon="plus" onClick={() => ui.set({ sheet: { name: 'newPlaylist', tracks } })}>New playlist</Item>
       <div className="sheet-scroll">{playlists.map(p => (
         <button key={p.id} type="button" className="menu-item" onClick={() => { const n = useLibrary.getState().addTo(p.id, tracks); ui.set({ sheet: null }); ui.say(n ? `Added to ${p.name}` : `Already in ${p.name}`) }}>
-          <Art url={p.art ?? p.tracks[0]?.art} seed={p.name} px={40} />{p.name}</button>))}</div>
+          <Art url={p.art ?? p.tracks[0]?.art} seed={p.name} px={40} />{p.name}</button>))}
+        {lists.length > 0 && <h3 className="field-label">On YouTube Music</h3>}
+        {lists.map(c => <button key={c.id} type="button" className="menu-item" onClick={() => void send(c)}><Art url={c.art} seed={c.title} px={40} />{c.title}</button>)}
+      </div>
     </>
   )
 }

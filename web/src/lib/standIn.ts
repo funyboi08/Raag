@@ -25,7 +25,9 @@ export function install() {
       case 'moods': return ['Romance', 'Feel good', 'Party', 'Relax', 'Commute', 'Focus', 'Sleep', 'Monsoon', 'Country & Americana', 'Hindustani classical', 'Dance & electronic', 'Indie'].map(title => ({ title, color: '#fff', id: 'm' + title }))
       case 'mood': return home.slice(1)
       case 'moodCovers': return ['#c96f4a', '#7a86c9', '#d9b45b', '#6fa58c'].map((c, i) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="${c}"/><circle cx="${(p.id.length * 2 + i) % 9}" cy="5" r="3" fill="#fff8"/><text y="8" font-size="1">${p.id.replace(/&/g, 'and')}</text></svg>`)}`)
-      case 'collection': return { id: p.id, kind: 'playlist', title: 'Stand-in playlist', subtitle: 'Example Artist', detail: 'Album, 2026', tracks, shelves: [] }
+      case 'library': return cards(3).slice(0, 3).map((c, i) => ({ ...c, id: `VLown${i}`, own: i < 2 }))
+      case 'add': return p.videoIds.length
+      case 'collection': return { id: p.id, own: p.id.startsWith('VLown') || undefined, kind: 'playlist', title: 'Stand-in playlist', subtitle: 'Example Artist', detail: 'Album, 2026', tracks, shelves: [] }
       case 'radio': return tracks.slice(20, 60)
       case 'lyrics': return { text: Array.from({ length: 24 }, (_, i) => `Stand-in lyric line ${i + 1}`).join('\n'), source: 'Stand-in lyrics' }
       case 'load': now = { id: p.videoId, at: p.at, of: tracks.find(t => t.videoId === p.videoId)?.duration ?? 200, on: true }; return setTimeout(() => state('playing'), 200) && null
