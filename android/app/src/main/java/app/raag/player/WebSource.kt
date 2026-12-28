@@ -41,6 +41,10 @@ class WebSource(private val address: String, private val part: File?, private va
     private var keeping = false
     private var extra = false
     private var saved = false
+    /** Only for a download, which nobody listens to: how much of it is here, in percent, and that the rest will not come. */
+    @Volatile private var onPart: ((Int) -> Unit)? = null
+    @Volatile private var onLost: (() -> Unit)? = null
+    private var told = 0
 
     override fun getSize() = -1L
 
@@ -87,20 +91,31 @@ class WebSource(private val address: String, private val part: File?, private va
         return true
     }
 
+    /** Fetches the whole song without playing it. */
+    fun download(part: (Int) -> Unit, lost: () -> Unit) {
+        if (disk == null) return lost()
+        onPart = part; onLost = lost
+        synchronized(lock) { keeping = true; extra = true; get(0, stretch, true) }
+    }
+    /** Ends a download that is no longer wanted. */
+    fun drop() { onPart = null; onLost = null; synchronized(lock) { closed = true; pieces.clear(); lock.notifyAll() }; shut() }
+    private fun lose() { val tell = synchronized(lock) { onLost.also { onLost = null; onPart = null; closed = true } }; if (tell != null) { shut(); tell() } }
+
     private fun wants(i: Int) = i !in pieces && !got[i] && i !in coming
 
     /** Asks for the pieces that come next. Call with the lock held. */
     private fun fetch() {
         if (over || broken != null) return
-        if (!closed) {
+        if (!closed && onLost == null) {
             pieces.keys.removeAll { it != 0 && (it < now - 4 || it > now + reach + stretch) }
             var i = now
             while (busy < lines && i < now + reach && i * PIECE.toLong() < length) { if (wants(i)) get(i, stretch, false); i++ }
         }
         // The rest of a song that stays here. The music comes first, so this only uses lines that are free.
         if (!keeping || !extra || saved || length == Long.MAX_VALUE) return
-        var i = got.nextClearBit(0)
-        while (busy < 2 && i * PIECE.toLong() < length) { if (i !in coming) get(i, stretch, true); i = got.nextClearBit(i + 1) }
+        // A download has nobody waiting for the next second of it, so it asks for more at a time.
+        val alone = onLost != null; var i = got.nextClearBit(0)
+        while (busy < (if (alone) 3 else 2) && i * PIECE.toLong() < length) { if (i !in coming) get(i, if (alone) 32 else stretch, true); i = got.nextClearBit(i + 1) }
     }
 
     private fun get(first: Int, count: Int, rest: Boolean) {
@@ -118,7 +133,8 @@ class WebSource(private val address: String, private val part: File?, private va
             catch (e: IOException) {
                 problem = e
                 // An address that Audius gave us runs out after a while. If its own address does not send pieces either, trying again is no use.
-                val refused = e is Refused && place == address && !archive
+                // A download has the time to ask again, because now and then one of Audius's servers has a bad moment.
+                val refused = e is Refused && place == address && !archive && onLost == null
                 place = address
                 if (++tries >= 4 || refused) break
                 try { Thread.sleep(500L * tries) } catch (_: InterruptedException) { return }
@@ -133,6 +149,8 @@ class WebSource(private val address: String, private val part: File?, private va
             fetch(); lock.notifyAll()
             closed && !(keeping && extra && !saved)
         }
+        // Nothing is on its way any more, and the song is not complete.
+        if (onLost != null && synchronized(lock) { busy == 0 && !saved }) return lose()
         if (gone) shut()
     }
 
@@ -143,6 +161,7 @@ class WebSource(private val address: String, private val part: File?, private va
             if (stored) got.set(i) else extra = false
             if ((!rest || !stored) && !closed) pieces[i] = bytes
             coming.remove(i); fetch(); lock.notifyAll()
+            if (length != Long.MAX_VALUE) { val part = (got.cardinality() * 100L / ((length + PIECE - 1) / PIECE)).toInt(); if (part >= told + 2) { told = part; onPart?.invoke(part) } }
         }
         finish()
     }
@@ -155,7 +174,7 @@ class WebSource(private val address: String, private val part: File?, private va
     private fun finish() {
         synchronized(lock) { if (!keeping || saved || over || length == Long.MAX_VALUE || got.cardinality().toLong() != (length + PIECE - 1) / PIECE) return; saved = true }
         val whole = runCatching { synchronized(disk!!) { disk.fd.sync(); disk.length() == length } }.getOrDefault(false)
-        if (whole) onWhole(part!!) else part?.delete()
+        if (whole) { if (onLost != null) { onLost = null; onPart = null; closed = true }; onWhole(part!!) } else { part?.delete(); lose() }
         if (closed) shut()
     }
 

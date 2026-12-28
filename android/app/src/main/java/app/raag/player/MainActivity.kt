@@ -254,7 +254,7 @@ class MainActivity : Activity() {
         unregisterReceiver(unplugged); unregisterReceiver(downloaded)
         // Android can open a new copy of this screen before it closes the old one. Leave the new one's controls alone.
         if (PlaybackService.onCommand === onKey) { PlaybackService.onCommand = null; PlaybackService.onRunningChange = null; PlaybackService.close(); ServiceActivity.drop(); stopService(Intent(this, PlaybackService::class.java)) }
-        device.release(); outputs.close(); link.stop()
+        device.release(); device.stopAll(); outputs.close(); link.stop()
         // A page can still have a message on its way here, so the listeners also check isDestroyed.
         main.removeCallbacksAndMessages(null)
         root.removeAllViews()
@@ -522,6 +522,9 @@ class MainActivity : Activity() {
             "device.prepare" -> { device.prepare(p.optString("id"), p.optString("url")); reply(id) }
             "device.beat" -> { device.beat(p.optLong("ms", 500)); reply(id) }
             "song.keep" -> if (device.keep(p.optString("id"), p.optBoolean("extra"))) reply(id) else fail(id, "full")
+            "song.fetch" -> device.fetch(p.optString("id"), p.optString("url")).let { if (it == null) reply(id) else fail(id, it) }
+            "song.stop" -> { device.stopFetching(p.optString("id")); reply(id) }
+            "song.drop" -> work.execute { kept.drop(p.optString("id")); reply(id) }
             "songs.have" -> work.execute { val ids = p.optJSONArray("ids") ?: JSONArray(); reply(id, JSONArray((0 until ids.length()).map { ids.getString(it) }.filter { kept.song(it) != null })) }
             "library.old" -> when {
                 !ownProcess || prefs.getBoolean("moved", false) -> reply(id, "")
@@ -539,7 +542,7 @@ class MainActivity : Activity() {
             "drawn" -> { reply(id); ui.postVisualStateCallback(0, object : WebView.VisualStateCallback() { override fun onComplete(r: Long) = showInterface() }) }
             "about" -> reply(id, JSONObject().put("version", BuildConfig.VERSION_NAME).put("equaliser", equaliser().resolveActivity(packageManager) != null).put("ytmApp", packageManager.getLaunchIntentForPackage(YT_APP) != null))
             "equaliser" -> { @Suppress("DEPRECATION") runCatching { startActivityForResult(equaliser(), 3) }.fold({ reply(id) }, { fail(id, "This phone has no equaliser that other apps can open.") }) }
-            "ytm.app" -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/watch?v=" + Uri.encode(p.optString("videoId")))).setPackage(YT_APP)) }
+            "ytm.app" -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/" + when { p.has("videoId") -> "watch?v=" + Uri.encode(p.getString("videoId")); p.has("list") -> "playlist?list=" + Uri.encode(p.getString("list")); else -> "browse/" + Uri.encode(p.optString("browse")) })).setPackage(YT_APP)) }
                 .fold({ reply(id) }, { fail(id, "The YouTube Music app is not on this phone.") })
             "download" -> runCatching { download(p.optString("url"), p.optBoolean("wifiOnly", true)) }.fold({ reply(id, JSONObject().put("waiting", true)) }, { fail(id, it.message ?: "That link cannot be downloaded.") })
             "cache.size" -> work.execute { reply(id, JSONObject().put("songs", kept.songsSize()).put("pages", kept.coversSize() + caches().sumOf { d -> d.walkBottomUp().filter { it.isFile }.sumOf { it.length() } })) }

@@ -191,6 +191,23 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
     }
     /** How often to report the time. It costs power, so Raag asks for less while nobody can see it. */
     fun beat(ms: Long) { gap = ms; main.removeCallbacks(ticker); if (ready) main.post(ticker) }
+    /** Songs that someone asked to download. They come without being played, each into a file of its own. */
+    private val fetching = java.util.concurrent.ConcurrentHashMap<String, WebSource>()
+    /** Says what is wrong, or nothing when the song is on its way. */
+    fun fetch(key: String, url: String): String? {
+        if (kept.song(key) != null) { emit("song.kept", JSONObject().put("id", key)); return null }
+        if (fetching.containsKey(key)) return null
+        if (!WebSource.suits(url) || key.startsWith("radio:")) return "This cannot be downloaded."
+        val part = kept.part(key) ?: return "full"
+        fun done(ok: Boolean) { fetching.remove(key); emit(if (ok) "song.kept" else "song.failed", JSONObject().put("id", key)) }
+        val s = WebSource(url, part) { done(kept.finish(key, it)) }
+        fetching[key] = s
+        s.download({ emit("song.part", JSONObject().put("id", key).put("part", it)) }, { done(false) })
+        return null
+    }
+    fun stopFetching(key: String) { fetching.remove(key)?.drop() }
+    /** Raag closes. What was not finished starts again the next time. */
+    fun stopAll() = fetching.keys.toList().forEach(::stopFetching)
     /** Keeps the song that is playing on this phone. False when the phone is too full. */
     fun keep(key: String, more: Boolean) = kept.song(key) != null || key != id || slow?.keep(more) ?: true
     fun volume(v: Double) { level = v.toFloat().coerceIn(0f, 1f); player?.setVolume(level, level) }

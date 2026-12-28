@@ -177,6 +177,9 @@ final class Shell: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
         case "device.seek": device.seek(p["at"] as? Double ?? 0); reply(id)
         case "device.volume": device.volume(p["value"] as? Double ?? 1); reply(id)
         case "song.keep": device.keep(p["id"] as? String ?? "", extra: p["extra"] as? Bool ?? false) ? reply(id) : fail(id, "full")
+        case "song.fetch": if let wrong = device.fetch(p["id"] as? String ?? "", from: p["url"] as? String ?? "") { fail(id, wrong) } else { reply(id) }
+        case "song.stop": device.stopFetching(p["id"] as? String ?? ""); reply(id)
+        case "song.drop": Kept.drop(p["id"] as? String ?? ""); reply(id)
         case "songs.have": let ids = p["ids"] as? [String] ?? []; Task { reply(id, await Task.detached { ids.filter { Kept.song($0) != nil } }.value) }
         case "theme":
             Look.choice = p["follow"] as? Bool == true ? "follow" : p["dark"] as? Bool == true ? "dark" : "light"
@@ -184,6 +187,13 @@ final class Shell: NSObject, WKScriptMessageHandler, WKNavigationDelegate, WKUID
             ui.underPageBackgroundColor = Look.back
             reply(id)
         case "about": reply(id, ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", "equaliser": false, "ytmApp": false] as [String: Any])
+        case "ytm.app":
+            // Only YouTube Music may download its songs. A Mac has no app of it, so this opens its website in the browser.
+            var c = URLComponents(string: "https://music.youtube.com/")!
+            if let v = p["videoId"] as? String { c.path = "/watch"; c.queryItems = [URLQueryItem(name: "v", value: v)] }
+            else if let l = p["list"] as? String { c.path = "/playlist"; c.queryItems = [URLQueryItem(name: "list", value: l)] }
+            else if let b = p["browse"] as? String { c.path = "/browse/" + b }
+            if let url = c.url, NSWorkspace.shared.open(url) { reply(id) } else { fail(id, "The browser did not open.") }
         case "download":
             Task {
                 do { try await device.download(p["url"] as? String ?? ""); event("device.changed", await device.scan()); reply(id) } catch { fail(id, error.localizedDescription) }

@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternal
 import { useShallow } from 'zustand/react/shallow'
 import { Art, Bars, cx, Empty, IconButton, placeIcon, Skeleton, useRemote, useSettled } from '../components/bits'
 import { Icon } from '../components/Icon'
+import { Coming, DownloadButton } from '../components/save'
 import { CardRow, Rail, ShelfView, TrackList } from '../components/lists'
 import { openService, SERVICES, serviceName } from '../components/sheets'
 import { call, platform, ytm } from '../lib/bridge'
@@ -105,7 +106,9 @@ function More({ load }: { load(): Promise<void> }) {
 }
 
 function PlaceTile({ card }: { card: Card }) {
-  return <button type="button" className="tile" onClick={() => useUI.getState().openCard(card)}><Art url={card.art} seed={card.title} px={176} icon={placeIcon(card.id)} /><span className="tile-title">{card.title}</span><span className="tile-sub">{card.subtitle}</span></button>
+  // One of Raag's own lists can have more songs now than at the last visit.
+  const songs = useLibrary(s => (card.id === 'raag:liked' ? s.liked : card.id === 'raag:device' ? s.device : card.id === 'raag:downloads' ? [...s.device, ...s.kept].filter(t => t.saved) : card.id === 'raag:offline' ? [...s.kept, ...s.device] : s.playlists.find(p => 'raag:' + p.id === card.id)?.tracks)?.length)
+  return <button type="button" className="tile" onClick={() => useUI.getState().openCard(card)}><Art url={card.art} seed={card.title} px={176} icon={placeIcon(card.id)} /><span className="tile-title">{card.title}</span><span className="tile-sub">{songs === undefined ? card.subtitle : plural(songs, 'song')}</span></button>
 }
 
 function Quick({ track, onPlay }: { track: Track; onPlay(): void }) {
@@ -299,7 +302,9 @@ function CollectionPage({ route }: { route: Extract<Route, { name: 'collection' 
       <Header title={card.title} subtitle={card.subtitle} detail={c?.detail} art={card.art} round={route.kind === 'artist'} tracks={c?.tracks ?? []} card={card}>
         {route.kind !== 'artist' && <IconButton glass className={cx(kept && 'lit')} label={kept ? 'In your library' : 'Save to your library'} icon={kept ? 'check' : 'plus'} size={18} disabled={!c?.tracks.length} onClick={() => void save()} />}
         <IconButton label="Add all to a playlist" icon="queue" size={22} disabled={!c?.tracks.length} onClick={() => useUI.getState().set({ sheet: { name: 'addTo', tracks: c!.tracks } })} />
+        {route.kind !== 'artist' && <DownloadButton title={card.title} tracks={c?.tracks ?? []} page={free ? undefined : c?.list ? { list: c.list } : { browse: route.id }} />}
       </Header>
+      {free && c && <Coming tracks={c.tracks} />}
       {!c && (r.error ? <Offline error={r.error} retry={r.retry} free={free} /> : <Skeleton rows={8} />)}
       {c && list && (c.own || c.tracks.length > 0) && <AddRow text={c.own ? 'They also show up in YouTube Music' : 'To your own copy of this playlist, in Raag'} onPick={() => void add()} />}
       {c && c.tracks.length > 0 && <TrackList tracks={c.tracks} from={card} plain={route.kind === 'album'} onEnd={c.next && r.fresh ? more : undefined} />}
@@ -326,7 +331,9 @@ function PlaylistPage({ id }: { id: string }) {
       <Back />
       <Header title={p.name} subtitle={`${plural(p.tracks.length, 'song')}${time ? `, ${totalText(time)}` : ''}`} detail={p.from === 'raag' ? 'Playlist' : `From ${serviceName(p.from)}`} art={card.art} tracks={p.tracks} card={card}>
         <IconButton label="Edit playlist" icon="dots" onClick={() => useUI.getState().set({ sheet: { name: 'playlistMenu', id } })} />
+        <DownloadButton title={p.name} tracks={p.tracks} playlistId={id} />
       </Header>
+      <Coming tracks={p.tracks} />
       {left > 0 && <div className="progress glass" role="status"><Bars /><span>Finding songs on YouTube Music. {left} to go, and you can play already.</span><i style={{ transform: `scaleX(${1 - left / Math.max(1, p.tracks.length)})` }} /></div>}
       {!left && missing > 0 && <p className="note">{plural(missing, 'song')} had no match on YouTube Music or this device.</p>}
       {p.tracks.length ? <><AddRow text="Search and add to this playlist" onPick={add} /><TrackList tracks={p.tracks} from={card} playlistId={id} /></> : <Empty icon="plus" title="No songs yet" action={<button className="btn" onClick={add}>Add songs</button>}>Search for songs and press one to add it. Every song’s menu has Add to playlist too.</Empty>}
@@ -339,7 +346,8 @@ function SongsPage({ title, id, pick, empty }: { title: string; id: string; pick
   const card: Card = { kind: 'playlist', id, title, subtitle: plural(tracks.length, 'song'), art: tracks.find(t => t.art)?.art }
   return (
     <div className="screen"><Back />
-      <Header title={title} subtitle={card.subtitle} art={card.art} bare={!tracks.length} tracks={tracks} card={card}>{pick === 'device' && <AddFolder small />}</Header>
+      <Header title={title} subtitle={card.subtitle} art={card.art} bare={!tracks.length} tracks={tracks} card={card}>{pick === 'device' ? <AddFolder small /> : <DownloadButton title={title} tracks={tracks} playlistId="liked" />}</Header>
+      {pick === 'liked' && <Coming tracks={tracks} />}
       {tracks.length ? <TrackList tracks={tracks} from={card} /> : <Empty icon={pick === 'liked' ? 'heart' : 'device'} title="No songs yet" action={pick === 'device' ? <AddFolder /> : undefined}>{empty}</Empty>}
     </div>
   )
@@ -351,7 +359,8 @@ function OfflinePage() {
   return (
     <div className="screen"><Back />
       <Header title={card.title} subtitle={card.subtitle} art={card.art} bare={!tracks.length} tracks={tracks} card={card} />
-      <p className="note">Raag saves a free song from Audius or the Internet Archive once you have listened to it for half a minute. It stays until you clear it in Settings. YouTube Music does not allow saving its songs.</p>
+      <Coming />
+      <p className="note">Raag saves a free song from Audius or the Internet Archive when you press Download, or once you have listened to it for half a minute. It stays until you remove it. YouTube Music’s songs can only be downloaded in its own app.</p>
       {tracks.length ? <TrackList tracks={tracks} from={card} /> : <Empty icon="check" title="No songs yet" action={<button className="btn" onClick={() => useUI.getState().go({ name: 'free' })}>Free music</button>}>Listen to free music, or add your own files, and they show up here.</Empty>}
     </div>
   )
@@ -363,7 +372,7 @@ function DeviceSongs({ tracks }: { tracks: Track[] }) {
 }
 
 function Library() {
-  const [playlists, liked, device, saved, kept] = useLibrary(useShallow(s => [s.playlists, s.liked.length, s.device.length, s.device.filter(t => t.saved).length, s.kept.length]))
+  const [playlists, liked, device, saved, kept] = useLibrary(useShallow(s => [s.playlists, s.liked.length, s.device.length, [...s.device, ...s.kept].filter(t => t.saved).length, s.kept.length]))
   const signedIn = useUI(s => s.account.signedIn)
   const remote = useRemote(signedIn ? 'library' : null, () => ytm<Card[]>('library'))
   const asCard = (p: Playlist): Card => ({ kind: 'playlist', id: 'raag:' + p.id, title: p.name, subtitle: p.from === 'raag' ? plural(p.tracks.length, 'song') : `${plural(p.tracks.length, 'song')} from ${serviceName(p.from)}`, art: p.art ?? p.tracks.find(t => t.art)?.art })
@@ -373,7 +382,7 @@ function Library() {
       <div className="cards-col">
         <CardRow card={{ kind: 'playlist', id: 'raag:liked', title: 'Liked songs', subtitle: plural(liked, 'song') }} />
         <CardRow card={{ kind: 'playlist', id: 'raag:device', title: 'On this device', subtitle: device ? plural(device, 'song') : 'Add your own files' }} />
-        <CardRow card={{ kind: 'playlist', id: 'raag:downloads', title: 'Downloads', subtitle: saved ? plural(saved, 'song') : 'Save an audio file from a link' }} />
+        <CardRow card={{ kind: 'playlist', id: 'raag:downloads', title: 'Downloads', subtitle: saved ? plural(saved, 'song') : 'Songs you download show up here' }} />
         <CardRow card={{ kind: 'playlist', id: 'raag:offline', title: 'Available offline', subtitle: kept + device ? plural(kept + device, 'song') : 'Everything that plays without internet' }} />
         {playlists.map(p => <CardRow key={p.id} card={asCard(p)} />)}
       </div>

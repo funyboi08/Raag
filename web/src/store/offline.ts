@@ -46,6 +46,7 @@ export function canPlay(t: Track): boolean {
   return false
 }
 
+export const tooFull = (what: string) => `Less than 1 GB is free on this ${platform === 'android' ? 'phone' : 'Mac'}, so Raag has stopped ${what} songs`
 const FULL = 'raag.full'
 const coming = new Map<string, Track>()
 const add = (t: Track) => { if (!isKept(t)) useLibrary.setState(s => ({ kept: [t, ...s.kept] })) }
@@ -57,7 +58,7 @@ export function keepSong(t: Track) {
   call<boolean>('song.keep', { id: t.free, extra: !saving() }).then(here => { if (here) add(t) }, (e: Error) => {
     if (e.message !== 'full' || localStorage.getItem(FULL)) return
     localStorage.setItem(FULL, '1')
-    useUI.getState().say(`Less than 1 GB is free on this ${platform === 'android' ? 'phone' : 'Mac'}, so Raag has stopped saving songs`)
+    useUI.getState().say(tooFull('saving'))
   })
 }
 on('song.kept', ({ id }: { id: string }) => {

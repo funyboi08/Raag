@@ -42,6 +42,8 @@ class Kept private constructor(context: Context) {
         return part.renameTo(f)
     }
 
+    fun drop(id: String) { song(id)?.delete() }
+
     // Covers
 
     private val sized = Regex("=w\\d+-h\\d+-l90-rj$|/\\d+x\\d+bb\\.")

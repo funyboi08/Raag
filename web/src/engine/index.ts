@@ -225,6 +225,12 @@ const methods: Record<string, (p: any) => any> = {
     if (n === undefined) throw new Error('YouTube Music did not add this. It only allows it for playlists you made yourself.')
     return n
   },
+  /** A new playlist in this account, which only they can see. */
+  async make({ name }) {
+    const r = await ask('/playlist/create', { title: parse.titleFor(name), privacyStatus: 'PRIVATE' }).catch(() => undefined)
+    if (!r?.playlistId) throw new Error('YouTube Music did not make the playlist. Sign in there and try again.')
+    return r.playlistId
+  },
   async radio({ videoId }) {
     return parse.watch(await ask('/next', { videoId, playlistId: 'RDAMVM' + videoId, isAudioOnly: true })).queue
   },

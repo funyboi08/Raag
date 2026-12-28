@@ -7,12 +7,15 @@ import { later } from '../lib/later'
 import type { Card, ImportedList, Service, Track } from '../lib/types'
 import { useLibrary } from '../store/library'
 import { matchPlaylist } from '../store/matcher'
+import { downloadable, dropDownloads, isDownloaded, stopDownloads, thisDevice, useDownloads } from '../store/downloads'
+import { copyOf } from '../store/offline'
 import { lessLike, playNext, playSong, sleepAfterSong, sleepIn, stayAwake, usePlayer } from '../store/player'
 import { onMobileData, useAbout, useSettings } from '../store/settings'
 import { useUI, type Sheet } from '../store/ui'
 import { addOnYouTube } from '../store/youtube'
 import { Art, askAgain, IconButton, useRemote } from './bits'
 import { Icon } from './Icon'
+import { askDownload, Save } from './save'
 
 export const SERVICES: { id: Exclude<Service, 'file'>; name: string; color: string }[] = [
   { id: 'ytmusic', name: 'YouTube Music', color: '#D8343F' },
@@ -71,6 +74,7 @@ export function Sheets() {
         {shown.name === 'addTo' && <AddTo tracks={shown.tracks} />}
         {shown.name === 'newPlaylist' && <NewPlaylist tracks={shown.tracks} />}
         {shown.name === 'playlistMenu' && <PlaylistMenu id={shown.id} />}
+        {shown.name === 'save' && <Save {...shown} />}
         {shown.name === 'addSongs' && <AddSongs key={shown.id} {...shown} />}
         {shown.name === 'sleep' && <SleepTimer />}
         {shown.name === 'download' && <Download />}
@@ -93,6 +97,7 @@ export const openService = (service: Service) => call('service.open', { service 
 function TrackMenu({ track, playlistId, index }: { track: Track; playlistId?: string; index?: number }) {
   const ui = useUI.getState(), close = () => ui.set({ sheet: null })
   const liked = useLibrary(s => s.liked.some(t => t.id === track.id)), ytmApp = useAbout(s => s.ytmApp), smart = useSettings(s => s.smart)
+  const here = useLibrary(s => isDownloaded(track, s.kept)), coming = useDownloads(s => s.list.some(t => t.id === track.id))
   const act = (fn: () => void) => () => { close(); fn() }
   return (
     <>
@@ -102,7 +107,10 @@ function TrackMenu({ track, playlistId, index }: { track: Track; playlistId?: st
       <Item icon="queue" onClick={act(() => { playNext(track); ui.say('Playing next') })}>Play next</Item>
       {(track.videoId || track.free?.startsWith('audius:')) && <Item icon="radio" onClick={act(() => void playSong(track))}>Play songs like this</Item>}
       {smart && !isLive(track) && <Item icon="less" onClick={act(() => { lessLike(track); ui.say('Raag will choose less like this') })}>Less like this</Item>}
-      {track.videoId && ytmApp && <Item icon="download" onClick={act(() => void call('ytm.app', { videoId: track.videoId }).catch(e => ui.say(e.message)))}>Download in the YouTube Music app</Item>}
+      {downloadable(track) && (here ? <Item icon="trash" onClick={act(() => { dropDownloads([track]); ui.say('Removed from this ' + thisDevice) })}>Remove download</Item>
+        : coming ? <Item icon="close" onClick={act(() => stopDownloads([track]))}>Stop downloading</Item> : <Item icon="download" onClick={act(() => askDownload({ title: track.title, tracks: [track] }))}>Download</Item>)}
+      {track.videoId && !copyOf(track) && (ytmApp ? <Item icon="download" onClick={act(() => void call('ytm.app', { videoId: track.videoId }).catch(e => ui.say(e.message)))}>Download in the YouTube Music app</Item>
+        : <Item icon="download" onClick={() => ui.set({ sheet: { name: 'save', title: track.title, tracks: [track], page: { videoId: track.videoId! } } })}>Download</Item>)}
       {track.albumId && <Item icon="library" onClick={() => ui.go({ name: 'collection', id: track.albumId!, kind: 'album', title: track.album ?? 'Album', art: track.art })}>Go to album</Item>}
       {track.artistId && <Item icon="user" onClick={() => ui.go({ name: 'collection', id: track.artistId!, kind: 'artist', title: track.artist })}>Go to artist</Item>}
       {track.missing && <Item icon="search" onClick={act(() => ui.set({ stack: [{ route: { name: 'search' }, top: 0 }] }))}>Search for it yourself</Item>}

@@ -202,6 +202,7 @@ export function collection(r: Any, id: string): Collection {
     id, kind, title: text(head?.title), subtitle: by || text(head?.subtitle), detail: by ? text(head?.subtitle) : text(head?.secondSubtitle) || undefined,
     description: text(head?.description?.musicDescriptionShelfRenderer?.description ?? head?.description) || undefined,
     art: cover, tracks, shelves: others, next: nextToken(main, main?.contents), ...(side?.musicEditablePlaylistDetailHeaderRenderer ? { own: true } : {}),
+    list: id.startsWith('VL') ? id.slice(2) : /[?&]list=([\w-]+)/.exec(r.microformat?.microformatDataRenderer?.urlCanonical ?? '')?.[1],
   }
 }
 
@@ -214,6 +215,8 @@ export function library(r: Any): Card[] {
 
 /* Changing a playlist. YouTube Music names it without the VL that its page has. */
 export const addition = (playlist: string, videoIds: string[]) => ({ playlistId: playlist.replace(/^VL/, ''), actions: videoIds.map(v => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: v, dedupeOption: 'DEDUPE_OPTION_DROP_DUPLICATE' })) })
+/** YouTube Music refuses these signs in a title, and more than 150 letters. */
+export const titleFor = (name: string) => name.replace(/[<>]/g, '').trim().slice(0, 150) || 'Raag'
 /** How many songs went in, or undefined when YouTube Music did not do it. */
 export function additions(r: Any, asked: number): number | undefined {
   if (!/SUCCEEDED/.test(r?.status ?? '')) return undefined

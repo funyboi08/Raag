@@ -73,6 +73,8 @@ export interface Collection {
   next?: string
   /** A playlist that this account made, so songs can be added to it. */
   own?: boolean
+  /** Its name in an address on YouTube Music. */
+  list?: string
 }
 
 export interface Playlist {

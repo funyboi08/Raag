@@ -226,6 +226,21 @@ final class DeviceMusic {
             }
         }
     }
+    /// Songs that someone asked to download. They come without being played, each into a file of its own.
+    private var coming: [String: WebSource] = [:]
+    /// Says what is wrong, or nothing when the song is on its way.
+    func fetch(_ id: String, from address: String) -> String? {
+        if Kept.song(id) != nil { onEvent?("song.kept", ["id": id]); return nil }
+        guard coming[id] == nil else { return nil }
+        guard let url = URL(string: address), url.scheme == "https", WebSource.suits(url), !id.hasPrefix("radio:") else { return "This cannot be downloaded." }
+        guard let part = Kept.part(id) else { return "full" }
+        let done = { [weak self] (ok: Bool) in Task { @MainActor in self?.coming[id] = nil; self?.onEvent?(ok ? "song.kept" : "song.failed", ["id": id]) } }
+        let s = WebSource(url, part: part) { _ = done(Kept.finish(id, $0)) }
+        coming[id] = s
+        s.download(part: { [weak self] n in Task { @MainActor in if self?.coming[id] != nil { self?.onEvent?("song.part", ["id": id, "part": n]) } } }, lost: { _ = done(false) })
+        return nil
+    }
+    func stopFetching(_ id: String) { coming.removeValue(forKey: id)?.drop() }
     /// Keeps the song that is playing on this Mac. False when the disk is too full.
     func keep(_ id: String, extra: Bool) -> Bool { Kept.song(id) != nil || id != playing || slow?.keep(extra: extra) ?? true }
 

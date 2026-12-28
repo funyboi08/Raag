@@ -50,6 +50,8 @@ actor Kept {
         return (try? FileManager.default.moveItem(at: part, to: f)) != nil
     }
 
+    static func drop(_ id: String) { if let f = song(id) { try? FileManager.default.removeItem(at: f) } }
+
     // MARK: Covers
 
     private var coming: [String: Task<Data?, Never>] = [:]

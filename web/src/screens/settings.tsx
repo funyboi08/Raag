@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { Choice, cx, Empty, forgetRemote, IconButton } from '../components/bits'
 import { Icon } from '../components/Icon'
 import { TrackList } from '../components/lists'
+import { Coming } from '../components/save'
 import { SERVICES } from '../components/sheets'
 import { call, platform, ytm } from '../lib/bridge'
 import { drawn } from '../lib/cover'
@@ -165,15 +166,16 @@ function Storage() {
 }
 
 export function Downloads() {
-  const device = useLibrary(s => s.device), tracks = device.filter(t => t.saved), ytmApp = useAbout(s => s.ytmApp)
+  const device = useLibrary(s => s.device), kept = useLibrary(s => s.kept), tracks = useMemo(() => [...kept, ...device].filter(t => t.saved), [kept, device]), ytmApp = useAbout(s => s.ytmApp)
   const add = () => useUI.getState().set({ sheet: { name: 'download' } })
   return (
     <div className="screen">
       <div className="topbar"><IconButton glass label="Back" icon="back" size={22} onClick={() => useUI.getState().back()} /><h1>Downloads</h1><IconButton label="Download from a link" icon="link" onClick={add} /></div>
+      <Coming />
       {tracks.length > 0
         ? <><p className="note">{plural(tracks.length, 'song')}. These play without a connection.</p><TrackList tracks={tracks} from={{ kind: 'playlist', id: 'raag:downloads', title: 'Downloads', subtitle: plural(tracks.length, 'song'), art: tracks.find(t => t.art)?.art }} /></>
-        : <Empty icon="download" title="Nothing downloaded yet" action={<button className="btn primary" onClick={add}>Download from a link</button>}>Save an audio file from a link and it plays here without a connection, next to the songs already on this device.</Empty>}
-      <div className="invite glass"><div><h3>Songs from YouTube Music</h3><p>{ytmApp ? 'Only YouTube’s own app can download these, with Premium. Open a song’s menu in Raag and choose Download in the YouTube Music app.' : 'Only YouTube’s own app can download these, with Premium. Raag streams them.'}</p></div></div>
+        : <Empty icon="download" title="Nothing downloaded yet" action={<button className="btn primary" onClick={() => useUI.getState().go({ name: 'free' })}>Free music</button>}>Open the menu of a free song, or a playlist, and press Download. You can also save an audio file from a link, with the button at the top.</Empty>}
+      <div className="invite glass"><div><h3>Songs from YouTube Music</h3><p>{ytmApp ? 'Only YouTube’s own app can download these, with Premium. Open a song’s menu in Raag and choose Download in the YouTube Music app, or press Download on a whole playlist.' : 'Only YouTube Music itself can download these, with Premium. Press Download on a song or playlist, and Raag takes you there.'}</p></div></div>
       {!device.length && <div className="invite glass"><div><h3>Music already on this device</h3><p>It plays offline too.</p></div><AddFolder /></div>}
     </div>
   )

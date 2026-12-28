@@ -20,6 +20,8 @@ final class WebSource: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDe
 
     private let part: URL?, file: FileHandle?, whole: (URL) -> Void
     private var got = IndexSet(), keeping = false, extra = false, saved = false
+    /// Only for a download, which nobody listens to: how much of it is here, in percent, and that the rest will not come.
+    private var onPart: ((Int) -> Void)?, onLost: (() -> Void)?, told = 0
 
     init(_ url: URL, part: URL?, whole: @escaping (URL) -> Void) {
         address = url; place = url
@@ -51,6 +53,13 @@ final class WebSource: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDe
         queue.async { [self] in keeping = true; self.extra = extra; finish(); goOn() }
         return true
     }
+
+    /// Fetches the whole song without playing it.
+    func download(part: @escaping (Int) -> Void, lost: @escaping () -> Void) {
+        queue.async { [self] in onPart = part; onLost = lost; keeping = true; extra = true; goOn() }
+    }
+    /// Ends a download that is no longer wanted.
+    func drop() { queue.async { [self] in onPart = nil; onLost = nil; closed = true; shut() } }
 
     func close() {
         queue.async { [self] in
@@ -88,7 +97,13 @@ final class WebSource: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDe
         return p
     }
 
-    private func goOn() { if over { return }; if !closed { serve() } else if extra { fill() } else { shut() } }
+    private func goOn() {
+        if over { return }
+        if onLost != nil, !extra { if busy == 0 { lose() }; return }
+        if !closed { serve() } else if extra { fill() } else { shut() }
+        if onLost != nil, busy == 0, !saved { lose() }
+    }
+    private func lose() { let tell = onLost; onLost = nil; onPart = nil; closed = true; shut(); tell?() }
 
     /// Gives every request what is here already, and fetches what comes next.
     private func serve() {
@@ -122,9 +137,11 @@ final class WebSource: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDe
     /// The rest of a song that stays here. The music comes first, so this only uses lines that are free.
     private func fill() {
         guard keeping, extra, !saved, let length else { return }
+        // A download has nobody waiting for the next second of it, so it asks for more at a time.
+        let alone = onLost != nil
         for i in 0..<(length + Self.piece - 1) / Self.piece where !got.contains(i) && !coming.contains(i) {
-            if busy >= 2 { return }
-            get(i, upTo: stretch, rest: true)
+            if busy >= (alone ? 3 : 2) { return }
+            get(i, upTo: alone ? 32 : stretch, rest: true)
         }
     }
 
@@ -144,7 +161,8 @@ final class WebSource: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDe
         guard !over, let r = response as? HTTPURLResponse, r.statusCode == 206, let url = r.url, url.scheme == "https",
               let total = r.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last.flatMap({ Int($0) }) else {
             // An address that Audius gave us runs out after a while. If its own address does not send pieces either, trying again is no use.
-            if place == address, stretch > 1 { refused = true }
+            // A download has the time to ask again, because now and then one of Audius's servers has a bad moment.
+            if place == address, stretch > 1, onLost == nil { refused = true }
             return completionHandler(.cancel)
         }
         let first = length == nil
@@ -177,7 +195,7 @@ final class WebSource: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDe
         if times < 5, !refused { return queue.asyncAfter(deadline: .now() + 0.5 * Double(times)) { [weak self] in guard let self, !self.over else { return }; free(); self.goOn() } }
         free()
         // Saving the rest did not work out. The music itself goes on.
-        if line.rest || closed { extra = false; return goOn() }
+        if line.rest || closed || onLost != nil { extra = false; return goOn() }
         waiting.forEach { $0.finishLoading(with: URLError(.cannotLoadFromNetwork)) }
         waiting = []
     }
@@ -186,6 +204,7 @@ final class WebSource: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDe
         guard let file, !got.contains(i) else { return }
         guard (try? file.seek(toOffset: UInt64(i * Self.piece))) != nil, (try? file.write(contentsOf: data)) != nil else { extra = false; return }
         got.insert(i)
+        if let onPart, let length, case let now = got.count * 100 / ((length + Self.piece - 1) / Self.piece), now >= told + 2 { told = now; onPart(now) }
         finish()
     }
 
@@ -194,6 +213,7 @@ final class WebSource: NSObject, AVAssetResourceLoaderDelegate, URLSessionDataDe
         guard (try? file.synchronize()) != nil, (try? file.seekToEnd()) == UInt64(length) else { return }
         saved = true
         whole(part)
+        if onLost != nil { onLost = nil; onPart = nil; closed = true }
         if closed { shut() }
     }
 }

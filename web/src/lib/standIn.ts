@@ -27,6 +27,7 @@ export function install() {
       case 'moodCovers': return ['#c96f4a', '#7a86c9', '#d9b45b', '#6fa58c'].map((c, i) => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="${c}"/><circle cx="${(p.id.length * 2 + i) % 9}" cy="5" r="3" fill="#fff8"/><text y="8" font-size="1">${p.id.replace(/&/g, 'and')}</text></svg>`)}`)
       case 'library': return cards(3).slice(0, 3).map((c, i) => ({ ...c, id: `VLown${i}`, own: i < 2 }))
       case 'add': return p.videoIds.length
+      case 'make': return 'PLnew'
       case 'collection': return { id: p.id, own: p.id.startsWith('VLown') || undefined, kind: 'playlist', title: 'Stand-in playlist', subtitle: 'Example Artist', detail: 'Album, 2026', tracks, shelves: [] }
       case 'radio': return tracks.slice(20, 60)
       case 'lyrics': return { text: Array.from({ length: 24 }, (_, i) => `Stand-in lyric line ${i + 1}`).join('\n'), source: 'Stand-in lyrics' }
@@ -50,6 +51,7 @@ export function install() {
     'device.play': () => { if (file.id) { file.on = true; fileState('playing') } },
     'device.pause': () => { if (file.on) { file.on = false; fileState('paused') } },
     'device.seek': p => { file.at = p.at },
+    'song.fetch': p => { [30, 60, 90].forEach((n, i) => setTimeout(() => emit('song.part', { id: p.id, part: n }), 500 * (i + 1))); setTimeout(() => emit(p.id.endsWith('bad') ? 'song.failed' : 'song.kept', { id: p.id }), 2000) },
     'song.keep': p => { setTimeout(() => emit('song.kept', { id: p.id }), 1500) },
     'outputs.play': p => outputs.list.forEach(o => { o.on = p.ids.includes(o.id) }),
     'link.start': () => setTimeout(devices, 300),
