@@ -4,6 +4,8 @@ import { hash } from './text'
 export function sizedArt(url: string | undefined, px: number): string | undefined {
   if (!url) return undefined
   if (/googleusercontent\.com|ggpht\.com/.test(url)) return url.replace(/=(?:w\d+-h\d+|s\d+)[^/]*$/, '') + `=w${px}-h${px}-l90-rj`
+  // A file on this phone: Raag makes its cover, so ask for one of three sizes.
+  if (url.includes('//appassets.androidplatform.net/device-art/')) return url.replace(/device-art\/(?:\d+\/)?/, `device-art/${px <= 112 ? 112 : px <= 360 ? 360 : 600}/`)
   if (/mzstatic\.com/.test(url)) return url.replace(/\/\d+x\d+bb\./, `/${px}x${px}bb.`)
   return url
 }

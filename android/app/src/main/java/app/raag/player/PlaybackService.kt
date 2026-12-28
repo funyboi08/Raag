@@ -73,6 +73,9 @@ class PlaybackService : Service() {
         private var artUrl = ""
         private var service = ""
         private var art: Bitmap? = null
+        /** What the lock screen shows now. Handing Android the same picture again costs a megabyte each time. */
+        private var described = ""
+        private var posted = ""
 
         private var awake: PowerManager.WakeLock? = null
 
@@ -118,7 +121,7 @@ class PlaybackService : Service() {
 
         /** Keeps controls alive and paused if a web view process had to be rebuilt. */
         fun setPaused(c: Context) {
-            playing = false
+            playing = false; posted = ""
             releaseWakeLock()
             session?.setPlaybackState(PlaybackState.Builder()
                 .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO)
@@ -126,7 +129,7 @@ class PlaybackService : Service() {
             running?.let { r -> post(r); r.rest() }
         }
 
-        fun close() { outside = null; releaseWakeLock(); session?.release(); session = null }
+        fun close() { outside = null; releaseWakeLock(); session?.release(); session = null; described = ""; posted = "" }
 
         /** One of the other services' pages started, paused or changed its song. Only one thing plays at a time. */
         fun page(c: Context, p: JSONObject, control: (String, Double) -> Unit) {
@@ -181,8 +184,14 @@ class PlaybackService : Service() {
             service = if (outside == null) "" else p.optString("service", service)
             s.setSessionActivity(screen(app))
             val length = (p.optDouble("of", 0.0) * 1000).toLong()
-            fun describe() = s.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title).putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
-                .putString(MediaMetadata.METADATA_KEY_ALBUM, p.optString("album")).putLong(MediaMetadata.METADATA_KEY_DURATION, length).putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art).build())
+            // Without a length Android draws no progress bar, so the interface sends this again once the player knows it.
+            fun describe() {
+                val now = "$title|$artist|${p.optString("album")}|$length|${art?.generationId}"
+                if (now == described) return
+                described = now
+                s.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title).putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+                    .putString(MediaMetadata.METADATA_KEY_ALBUM, p.optString("album")).putLong(MediaMetadata.METADATA_KEY_DURATION, if (length > 0) length else -1).putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art).build())
+            }
             val url = p.optString("art")
             if (url != artUrl) {
                 artUrl = url; art = null
@@ -191,18 +200,22 @@ class PlaybackService : Service() {
                         if ("/device-art/" in url) saved(url)
                         else if (url.startsWith("https://")) Kept.of(app).cover(url)?.let { BitmapFactory.decodeByteArray(it, 0, it.size) } else null
                     }.getOrNull()
-                    Handler(Looper.getMainLooper()).post { if (url == artUrl && session === s) { art = got; describe(); running?.let { post(it) } } }
+                    Handler(Looper.getMainLooper()).post { if (url == artUrl && session === s) { art = got; describe(); running?.let { posted = ""; post(it) } } }
                 }
             }
             describe()
             s.setPlaybackState(PlaybackState.Builder()
                 .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO)
-                .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, (p.optDouble("at", 0.0) * 1000).toLong(), if (playing) 1f else 0f).build())
+                .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, (p.optDouble("at", 0.0) * 1000).toLong(), if (playing && !p.optBoolean("loading")) 1f else 0f).build())      // The bar waits while the song is still coming.
             // Release the wake lock once playback has actually started or settled into pause.
             if (!playing || !p.optBoolean("loading", false)) releaseWakeLock()
             // Android only lets a visible app start this service; one that is already running just updates.
             if (running == null) { if (playing) runCatching { app.startForegroundService(Intent(app, PlaybackService::class.java)) } }
             else running?.let { r ->
+                // The bar moves by itself. The notification only has to change when something in it does.
+                val now = "$title|$artist|$playing|$service|${art?.generationId}"
+                if (now == posted && foreground == playing) return@let r.rest()
+                posted = now
                 if (playing) {
                     val ok = runCatching { r.startForeground(1, notification(r), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK) }.isSuccess
                     if (ok && !foreground) { foreground = true; onRunningChange?.invoke(true) }

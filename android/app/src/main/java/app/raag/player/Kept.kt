@@ -21,6 +21,7 @@ class Kept private constructor(context: Context) {
     /** Songs that were not finished the last time are of no use. */
     private val songs = File(home, "songs").apply { mkdirs(); listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() } }
     private val net = Executors.newFixedThreadPool(12)
+    private val own = Executors.newFixedThreadPool(3)
     private val coming = ConcurrentHashMap<String, Future<ByteArray?>>()
 
     private fun hash(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
@@ -84,18 +85,26 @@ class Kept private constructor(context: Context) {
         c.inputStream.use { it.readBytes() }.takeIf { it.size < 8_000_000 }
     }.getOrNull()
 
-    /** For a picture in the interface. A cover that still has to come must not hold up the ones after it, so the page gets a stream that waits. */
+    /** A picture that Raag made itself, from a file on this phone. */
+    fun made(name: String, make: () -> ByteArray?): ByteArray? {
+        val file = File(File(covers, "device"), hash(name))
+        if (file.isFile) runCatching { return file.readBytes() }
+        return make()?.also { if (room()) runCatching { save(file, it) } }
+    }
+
+    /** For a picture in the interface. One that still has to come must not hold up the ones after it, so the page gets a stream that waits. */
+    private class Late(private val job: Future<ByteArray?>) : InputStream() {
+        private val data by lazy { ByteArrayInputStream(runCatching { job.get() }.getOrNull() ?: throw IOException("No cover")) }
+        override fun read() = data.read()
+        override fun read(b: ByteArray, off: Int, len: Int) = data.read(b, off, len)
+        override fun available() = data.available()
+    }
+    private fun answer(stream: InputStream) = WebResourceResponse("image/jpeg", null, stream).apply { responseHeaders = mapOf("Cache-Control" to "max-age=31536000, immutable") }
     fun picture(address: String): WebResourceResponse {
         val file = place(address)
-        val stream = if (file.isFile) file.inputStream() else object : InputStream() {
-            private val job = ask(address, file)
-            private val data by lazy { ByteArrayInputStream(runCatching { job.get() }.getOrNull() ?: throw IOException("No cover")) }
-            override fun read() = data.read()
-            override fun read(b: ByteArray, off: Int, len: Int) = data.read(b, off, len)
-            override fun available() = data.available()
-        }
-        return WebResourceResponse("image/jpeg", null, stream).apply { responseHeaders = mapOf("Cache-Control" to "max-age=31536000, immutable") }
+        return answer(if (file.isFile) file.inputStream() else Late(ask(address, file)))
     }
+    fun picture(make: () -> ByteArray?): WebResourceResponse = answer(Late(own.submit(Callable { make() })))
 
     // Settings, Storage
 

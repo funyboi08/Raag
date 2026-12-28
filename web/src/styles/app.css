@@ -256,6 +256,9 @@ input::placeholder { color: var(--text-3) }
 /* A phone throws away the picture of a hidden thing, and painting it again held up the first frame of opening and closing by 50 ms.
    So there the page under the player and the player below the screen both stay painted. What cannot be seen costs nothing to show. */
 [data-platform='android'] .full { visibility: visible; will-change: transform }
+/* While the player moves, the bars under it need no blur, and only what is really in its corners gets cut round. That halves the work for each picture. */
+.app:has(> .full[data-moving]) > .dock .blur, [data-covered] > .dock .blur { -webkit-backdrop-filter: none; backdrop-filter: none }
+[data-platform='android'] .full[data-moving] { overflow: visible } [data-platform='android'] .full[data-moving] .wash { border-radius: inherit }
 [data-covered] #scroller .bars i { animation-play-state: paused }
 .full-top { display: flex; align-items: center; justify-content: space-between; margin: 0 -10px }
 .full-from { flex: 1; min-width: 0; padding-left: 44px; text-align: center; font-size: 14px; line-height: 1.35; color: var(--text-2) } .full-from b, .full-from i { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal } .full-from b { font-weight: 600; color: var(--text) } .full-from i { font-size: 13px }

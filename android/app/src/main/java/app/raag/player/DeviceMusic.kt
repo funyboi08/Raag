@@ -16,7 +16,6 @@ import android.provider.MediaStore
 import android.util.Size
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 
 /** Songs stored on this phone, listed by Android's media library, and free music from the web. Both play in Android's own player, so they go on in the background. */
@@ -82,7 +81,11 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
 
     fun picture(id: String, px: Int = 600): Bitmap? = id.toLongOrNull()?.let { runCatching { context.contentResolver.loadThumbnail(ContentUris.withAppendedId(source, it), Size(px, px), null) }.getOrNull() }
 
-    fun art(id: String): ByteArrayInputStream? = picture(id)?.let { b -> ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }.let { ByteArrayInputStream(it.toByteArray()) } }
+    /** The cover of a file, as small as it will be drawn: "96/12" is song 12 at 96 pixels. Making one takes Android a moment, so it is kept. */
+    fun art(address: String): ByteArray? {
+        val id = address.substringAfterLast('/'); val px = (address.substringBefore('/', "").toIntOrNull() ?: 600).coerceIn(48, 600)
+        return kept.made("device-$px-$id") { picture(id, px)?.let { b -> ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray() } }
+    }
 
     private fun state(s: String) = emit("device.state", JSONObject().put("id", id).put("state", s))
 
