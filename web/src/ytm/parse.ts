@@ -57,6 +57,9 @@ function byline(runs: Run[]): Pick<Track, 'artist' | 'album' | 'duration' | 'art
   return out
 }
 
+/** The name of a row in a playlist: from Remove in its menu, or else from the row itself. */
+const spotOf = (r: Any): string | undefined => (r.menu?.menuRenderer?.items ?? []).flatMap((m: Any) => m.menuServiceItemRenderer?.serviceEndpoint?.playlistEditEndpoint?.actions ?? []).find((a: Any) => a.action === 'ACTION_REMOVE_VIDEO')?.setVideoId ?? r.playlistItemData?.playlistSetVideoId
+
 export function rowItem(r: Any): Card | undefined {
   const cols: Run[][] = (r.flexColumns ?? []).map((c: Any) => c.musicResponsiveListItemFlexColumnRenderer?.text?.runs ?? [])
   const title = (cols[0] ?? []).map(x => x.text).join('')
@@ -73,7 +76,7 @@ export function rowItem(r: Any): Card | undefined {
   if (!videoId) return undefined
   const by = byline(others)
   const fixed = parseClock(text(r.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text))
-  const track: Track = { id: 'yt:' + videoId, videoId, title, ...by, duration: fixed ?? by.duration, art: art(r.thumbnail) }
+  const spot = spotOf(r), track: Track = { id: 'yt:' + videoId, videoId, title, ...by, duration: fixed ?? by.duration, art: art(r.thumbnail), ...(spot ? { spot } : {}) }
   return { kind: 'song', id: track.id, title, subtitle: track.artist, art: track.art, track }
 }
 
@@ -227,6 +230,9 @@ export const library = (r: Any): Card[] => part(r).items.filter(i => i.kind === 
 
 /* Changing a playlist. YouTube Music names it without the VL that its page has. */
 export const addition = (playlist: string, videoIds: string[]) => ({ playlistId: playlist.replace(/^VL/, ''), actions: videoIds.map(v => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: v, dedupeOption: 'DEDUPE_OPTION_DROP_DUPLICATE' })) })
+/** Takes one row out. The same song can be in a playlist twice, so its row says which one is meant. */
+export const removal = (playlist: string, videoId: string, spot: string) => ({ playlistId: playlist.replace(/^VL/, ''), actions: [{ action: 'ACTION_REMOVE_VIDEO', setVideoId: spot, removedVideoId: videoId }] })
+export const removed = (r: Any): boolean => /SUCCEEDED/.test(r?.status ?? '')
 /** YouTube Music refuses these signs in a title, and more than 150 letters. */
 export const titleFor = (name: string) => name.replace(/[<>]/g, '').trim().slice(0, 150) || 'Raag'
 /** How many songs went in, or undefined when YouTube Music did not do it. */

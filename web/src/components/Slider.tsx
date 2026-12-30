@@ -6,11 +6,13 @@ interface Props {
   read(): number
   subscribe?(fn: () => void): () => void
   onChange(value: number, done: boolean): void
+  /** The system took the finger away. Nothing was chosen. */
+  onCancel?(): void
   text?(value: number): string
   disabled?: boolean
 }
 
-export function Slider({ label, read, subscribe, onChange, text, disabled }: Props) {
+export function Slider({ label, read, subscribe, onChange, onCancel, text, disabled }: Props) {
   const el = useRef<HTMLDivElement>(null)
   const held = useRef(false)
   const draw = (v: number) => {
@@ -30,7 +32,7 @@ export function Slider({ label, read, subscribe, onChange, text, disabled }: Pro
       onPointerDown={e => { if (disabled || e.button) return; e.stopPropagation(); held.current = true; e.currentTarget.setPointerCapture(e.pointerId); e.currentTarget.dataset.held = ''; const v = at(e.clientX); draw(v); onChange(v, false) }}
       onPointerMove={e => { if (!held.current) return; const v = at(e.clientX); draw(v); onChange(v, false) }}
       onPointerUp={e => { if (!held.current) return; held.current = false; delete e.currentTarget.dataset.held; onChange(at(e.clientX), true) }}
-      onPointerCancel={e => { held.current = false; delete e.currentTarget.dataset.held; draw(read()) }}
+      onPointerCancel={e => { held.current = false; delete e.currentTarget.dataset.held; draw(read()); onCancel?.() }}
       onKeyDown={e => { const d = { ArrowRight: 0.02, ArrowUp: 0.02, ArrowLeft: -0.02, ArrowDown: -0.02 }[e.key]; if (d && !disabled) { e.preventDefault(); e.stopPropagation(); nudge(d) } }}
     ><span className="slider-fill" /><span className="slider-thumb" /></div>
   )

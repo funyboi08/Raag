@@ -117,12 +117,13 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
             p.setOnCompletionListener { PlaybackService.stayAwake(context); state("ended") }
             p.setOnErrorListener { _, _, _ ->
                 val waiting = interrupted
-                val pieces = slow != null
+                val pieces = slow != null; val cut = slow?.cut == true
                 val wasWanted = wanted && !waiting
                 ready = false; preparing = false
                 if (!waiting) wanted = false
                 main.removeCallbacks(ticker)
                 slow?.close(); slow = null
+                if (pieces && !cut) kept.forget(id)      // It may be the reason. A lost connection says nothing about what is here already.
                 runCatching { p.release() }
                 if (player === p) player = null
                 if (wifi.isHeld) wifi.release()
@@ -181,11 +182,14 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
         if (ready) {
             lastAt = p.currentPosition / 1000.0
             if (p.isPlaying) p.pause()
+            // Exactly where it stopped. While Raag is hidden, the last report of the time can be seconds old.
+            if (!id.startsWith("radio:")) emit("device.time", JSONObject().put("id", id).put("at", lastAt).put("of", p.duration.coerceAtLeast(0) / 1000.0))
         }
         state("paused")
     }
     fun seek(at: Double) { lastAt = at; player?.takeIf { ready }?.seekTo((at * 1000).toLong(), MediaPlayer.SEEK_CLOSEST) }
-    private fun source(key: String, url: String) = WebSource(url, kept.part(key)) { part -> if (kept.finish(key, part)) emit("song.kept", JSONObject().put("id", key)) }
+    /** A song from the web. What is here of it already, from the last time it played, is not fetched again. */
+    private fun source(key: String, url: String) = WebSource(key, url) { ok -> if (ok) emit("song.kept", JSONObject().put("id", key)) }
     /** Has the start of the next free song here, so moving on to it is quick. */
     fun prepare(key: String, url: String) {
         if (key == id || ahead?.first == key) return
@@ -201,12 +205,12 @@ class DeviceMusic(private val context: Context, private val emit: (String, JSONO
         if (kept.song(key) != null) { emit("song.kept", JSONObject().put("id", key)); return null }
         if (fetching.containsKey(key)) return null
         if (!WebSource.suits(url) || key.startsWith("radio:")) return "This cannot be downloaded."
-        val part = kept.part(key) ?: return "full"
         fun done(ok: Boolean) { fetching.remove(key); emit(if (ok) "song.kept" else "song.failed", JSONObject().put("id", key)) }
-        val s = WebSource(url, part) { done(kept.finish(key, it)) }
+        val s = WebSource(key, url, { emit("song.part", JSONObject().put("id", key).put("part", it)) }, ::done)
         fetching[key] = s
-        s.download({ emit("song.part", JSONObject().put("id", key).put("part", it)) }, { done(false) })
-        return null
+        if (s.download()) return null
+        fetching.remove(key); s.drop()
+        return "full"
     }
     fun stopFetching(key: String) { fetching.remove(key)?.drop() }
     /** Raag closes. What was not finished starts again the next time. */

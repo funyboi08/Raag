@@ -13,6 +13,15 @@ export async function addOnYouTube(playlist: string, tracks: Track[]): Promise<n
   return added
 }
 
+/** Rows that were taken out from here. YouTube Music can go on listing them for a moment. */
+const out = new Set<string>()
+export const stillThere = (tracks: Track[]): Track[] => (out.size ? tracks.filter(t => !t.spot || !out.has(t.spot)) : tracks)
+/** Takes one song out of a playlist that this account made on YouTube Music. */
+export async function takeOffYouTube(playlist: string, track: Track): Promise<void> {
+  await ytm('takeOut', { playlist, videoId: track.videoId, spot: track.spot })
+  out.add(track.spot!)
+}
+
 const COPIES = 'raag.copies'
 const read = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(COPIES) ?? '{}') } catch { return {} } }
 /** Which playlist on YouTube Music was made from which one here. Losing this only means that a new one is made. */

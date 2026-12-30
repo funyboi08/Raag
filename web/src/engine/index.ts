@@ -9,7 +9,7 @@ import type { Card, Part } from '../lib/types'
 
 declare global {
   interface Window {
-    __raag?: { dispatch(id: string, method: string, params: string): void; settle(): void }
+    __raag?: { dispatch(id: string, method: string, params: string): void; settle(late?: boolean): void }
     ytcfg?: { get(key: string): any }
     webkit?: any
     raagEngine?: { postMessage(s: string): void }
@@ -127,7 +127,13 @@ function report() {
   const id = p.getVideoData?.()?.video_id ?? ''
   const key = `${name}|${ad}|${id}`
   showAd(ad)
-  if (key !== last) { last = key; if (name === 'playing') fresh = 0; post({ type: 'state', state: name, ad, videoId: id }) }
+  if (key !== last) {
+    last = key
+    if (name === 'playing') fresh = 0
+    // Exactly where it stopped. While Raag is hidden, the last report of the time can be seconds old.
+    if (name === 'paused' && !ad && p.getCurrentTime() > 0) post({ type: 'time', at: p.getCurrentTime(), of: p.getDuration() || 0, videoId: id, now: Date.now() })
+    post({ type: 'state', state: name, ad, videoId: id })
+  }
   if (name === 'playing' && !ad && lift) {
     lift = false
     best = !!p.getPlayerResponse?.()?.streamingData?.adaptiveFormats?.some((f: any) => f.audioQuality === 'AUDIO_QUALITY_HIGH')
@@ -161,11 +167,11 @@ function showAd(on: boolean) {
   dispatchEvent(new Event('resize'))   // The player sizes itself to its box.
 }
 
-/** Off the screen, YouTube Music may not start a song at all. The shell asks a moment later, and then it counts as paused. */
-function settle() {
+/** Off the screen, YouTube Music may not start a song at all. The shell asks a moment later, and then it counts as paused. `late`: a song that still loads by then will not come either. */
+function settle(late = false) {
   if (premium()) return
   const state = player()?.getPlayerState?.()
-  if (!document.hidden || state === 1 || state === 3) return
+  if (!document.hidden || state === 1 || (state === 3 && !late)) return
   going = false
   post({ type: 'state', state: 'paused', ad: false, videoId: wanted })
 }
@@ -304,6 +310,10 @@ const methods: Record<string, (p: any) => any> = {
     const n = await ask('/browse/edit_playlist', parse.addition(playlist, videoIds)).then(r => parse.additions(r, videoIds.length), () => undefined)
     if (n === undefined) throw new Error('YouTube Music did not add this. It only allows it for playlists you made yourself.')
     return n
+  },
+  /** Takes a song out of a playlist of this account, the way Remove from playlist does in YouTube Music's own menu. */
+  async takeOut({ playlist, videoId, spot }) {
+    if (!(await ask('/browse/edit_playlist', parse.removal(playlist, videoId, spot)).then(parse.removed, () => false))) throw new Error('YouTube Music did not remove this song. Try again in a moment.')
   },
   /** A new playlist in this account, which only they can see. */
   async make({ name }) {

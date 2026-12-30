@@ -34,8 +34,9 @@ export function install() {
       case 'unkeep': for (const id of p.videoIds) here.delete(id); held(); return null
       case 'room': return here.size * 6_400_000
       case 'add': return p.videoIds.length
+      case 'takeOut': return null
       case 'make': return 'PLnew'
-      case 'collection': return { id: p.id, own: p.id.startsWith('VLown') || undefined, kind: 'playlist', title: 'Stand-in playlist', subtitle: 'Example Artist', detail: 'Album, 2026', tracks, shelves: [] }
+      case 'collection': return { id: p.id, own: p.id.startsWith('VLown') || undefined, kind: 'playlist', title: 'Stand-in playlist', subtitle: 'Example Artist', detail: 'Album, 2026', tracks: p.id.startsWith('VLown') ? tracks.map((t, i) => ({ ...t, spot: 'row' + i })) : tracks, shelves: [] }
       case 'radio': return tracks.slice(20, 60)
       case 'lyrics': return { text: Array.from({ length: 24 }, (_, i) => `Stand-in lyric line ${i + 1}`).join('\n'), source: 'Stand-in lyrics' }
       case 'load': now = { id: p.videoId, at: p.at, of: tracks.find(t => t.videoId === p.videoId)?.duration ?? 200, on: true }; return setTimeout(() => state('playing'), 200) && null

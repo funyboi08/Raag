@@ -79,3 +79,53 @@ it('stays exact while another device plays along', async () => {
   await h.run(10)
   expect(h.beats()).toEqual([])
 })
+
+it('tells the lock screen where a song really stopped while hidden', async () => {
+  const h = await harness(), told = () => h.calls.filter(c => c.method === 'nowPlaying').at(-1)!.params
+  h.event('screen', false)
+  await h.run(20)
+  const last = h.player.clock.at
+  await vi.advanceTimersByTimeAsync(4000)      // The next report is a second away.
+  expect(h.player.position()).toBeCloseTo(last + 4, 1)
+  h.player.pause()
+  expect(told()).toMatchObject({ playing: false })
+  expect(told().at).toBeCloseTo(last + 4, 1)
+  h.event('device.time', { id: free.free, at: last + 3.2, of: 4000 })      // The player's own word goes before the estimate.
+  h.event('device.state', { id: free.free, state: 'paused' })
+  expect(told()).toMatchObject({ playing: false, at: last + 3.2 })
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(h.player.position()).toBe(last + 3.2)
+})
+
+it('counts every second that was heard, also around a return to the screen', async () => {
+  const { player, event, run } = await harness()
+  event('screen', false)
+  await run(10)
+  const heard = player.listened, at = player.clock.at
+  await vi.advanceTimersByTimeAsync(4000)
+  event('screen', true)      // Four seconds after the last report.
+  event('device.time', { id: free.free, at: at + 4.5, of: 4000 })
+  expect(player.listened - heard).toBeCloseTo(4.5, 0)
+})
+
+it('shows where a held slider would go, and goes there only when it is let go', async () => {
+  const { player, calls, run } = await harness(), seeks = () => calls.filter(c => c.method === 'device.seek').map(c => c.params.at)
+  await run(10)
+  let painted = 0
+  const stop = player.onTick(() => { painted++ })
+  player.hold(0.5)
+  expect(painted).toBe(1)
+  expect(player.timeShown()).toBe(2000)
+  player.hold(0.75)
+  await run(3)      // The song goes on underneath, and does not pull the time back.
+  expect(player.timeShown()).toBe(3000)
+  expect(player.clock.at).toBeLessThan(20)
+  expect(seeks()).toEqual([])
+  player.seek(0.75 * player.clock.of); player.hold()
+  expect(seeks()).toEqual([3000])
+  expect(player.timeShown()).toBe(3000)
+  player.hold(0.1); player.hold()      // Taken away by the system.
+  expect(player.timeShown()).toBe(player.clock.at)
+  expect(seeks()).toEqual([3000])
+  stop()
+})

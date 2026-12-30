@@ -12,7 +12,8 @@ export type Route =
 
 export type Sheet =
   | { name: 'import'; list?: ImportedList }
-  | { name: 'track'; index?: number; playlistId?: string; track: import('../lib/types').Track }
+  /** `youtube`: the playlist of this account on YouTube Music that the song was opened from. */
+  | { name: 'track'; index?: number; playlistId?: string; youtube?: { id: string; title: string }; track: import('../lib/types').Track }
   | { name: 'addTo'; tracks: import('../lib/types').Track[] }
   | { name: 'newPlaylist'; tracks?: import('../lib/types').Track[] }
   | { name: 'playlistMenu'; id: string }

@@ -134,6 +134,15 @@ on('ytm.held', ({ songs, sure }: { songs: Held[]; sure: boolean }) => {
 })
 useUI.subscribe((s, was) => { if (s.account.keeps !== was.account.keeps) go() })
 
+/** Android puts Raag to sleep when nothing plays and nobody looks. Its shell keeps it awake while songs are on their way, so it has to know. */
+let toldShell = ''
+if (platform === 'android') useDownloads.subscribe(s => {
+  const news = { left: s.list.filter(t => downloadable(t)).length, title: s.list.find(t => downloadable(t))?.title ?? '', part: Math.floor(s.part * 20) * 5, wait: s.wait }, text = JSON.stringify(news)
+  if (text === toldShell) return
+  toldShell = text
+  void call('saving', news).catch(() => {})
+})
+
 on('song.kept', ({ id }: { id: string }) => { if (now?.free === id) next(now, true) })
 on('song.failed', ({ id }: { id: string }) => { if (now?.free === id) next(now, false) })
 on('song.part', ({ id, part }: { id: string; part: number }) => { if (now?.free === id) set({ part: part / 100 }) })

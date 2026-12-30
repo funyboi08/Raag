@@ -10,7 +10,7 @@ import { drawn } from '../lib/cover'
 import { lastHome } from '../lib/lastHome'
 import { pages } from '../lib/pages'
 import { plural } from '../lib/text'
-import { dropDownloads, keeps, stopDownloads } from '../store/downloads'
+import { dropDownloads, keeps, stopDownloads, useDownloads } from '../store/downloads'
 import { useLibrary } from '../store/library'
 import { current, usePlayer } from '../store/player'
 import { useLink, useOutputs } from '../store/link'
@@ -70,6 +70,7 @@ function Others() {
 }
 
 export function SettingsPage() {
+  const [coming, wait] = useDownloads(useShallow(d => [d.list.filter(t => t.quiet).length, d.wait]))
   const s = useSettings(), a = useUI(u => u.account), about = useAbout(), [autoplay, sleep] = usePlayer(useShallow(p => [p.autoplay, p.sleep]))
   const signOut = async () => { try { await call('ytm.signOut'); lastHome.drop(); forgetRemote(); useUI.getState().say('Signed out of YouTube Music on this device') } catch (e) { say(e as Error) } }
   const quality = (key: 'wifi' | 'mobile') => (v: Quality) => { change({ [key]: v } as Partial<Settings>); if ((key === 'mobile') === onMobileData() && current()?.videoId) useUI.getState().say('Starts with the next song') }
@@ -116,7 +117,7 @@ export function SettingsPage() {
       <Group title={phone ? 'Data and downloads' : 'Downloads'}>
         {phone && <Switch title="Data saver" on={s.saver} set={saver => change({ saver })}>On mobile data, use low quality audio and smaller covers</Switch>}
         {phone && <Switch title="Download on Wi-Fi only" on={s.wifiDownloads} set={wifiDownloads => change({ wifiDownloads })}>Downloads wait until you are on Wi-Fi</Switch>}
-        <Switch title="Keep songs you play" on={a.keeps ? s.keepPlayed : false} disabled={!a.keeps} set={keepPlayed => change({ keepPlayed })}>{a.keeps ? `Songs from YouTube Music stay on this ${phone ? 'phone' : 'Mac'} once you have listened to them, and then play without internet` : 'For songs from YouTube Music. It needs an account with YouTube Premium. Free songs are always kept'}</Switch>
+        <Switch title="Cache songs you play" on={a.keeps ? s.keepPlayed : false} disabled={!a.keeps} set={keepPlayed => change({ keepPlayed })}>{a.keeps ? `Once you have listened to a song from YouTube Music it stays on this ${phone ? 'phone' : 'Mac'}, and then plays at once and without internet. It is not listed under Downloads${coming ? `. ${plural(coming, 'song')} still to come${wait === 'wifi' ? ', waiting for Wi-Fi' : wait === 'away' ? ', waiting for internet' : ''}` : ''}` : 'For songs from YouTube Music. It needs an account with YouTube Premium. Free songs are always kept'}</Switch>
         <Go title="Downloads" onClick={() => ui.go({ name: 'downloads' })}>Music saved on this device</Go>
       </Group>
 
@@ -147,7 +148,7 @@ function Taste() {
 }
 
 function Storage() {
-  const [sizes, setSizes] = useState<{ songs: number; pages: number }>(), kept = useLibrary(s => s.kept.length), theirs = useLibrary(s => s.kept.some(t => !t.free))
+  const [sizes, setSizes] = useState<{ songs: number; pages: number }>(), kept = useLibrary(s => s.kept.length), asked = useLibrary(s => s.kept.filter(t => t.saved).length), theirs = useLibrary(s => s.kept.some(t => !t.free))
   const look = async () => { try { const [shell, own, page] = await Promise.all([call<{ songs: number; pages: number }>('cache.size'), pages.size(), theirs ? ytm<number>('room').catch(() => 0) : 0]); setSizes({ songs: shell.songs + page, pages: shell.pages + own }) } catch { /* The sizes are a nicety. */ } }
   useEffect(() => { void look() }, [kept, theirs])
   const clear = async (what: 'songs' | 'pages') => {
@@ -161,7 +162,7 @@ function Storage() {
   }
   return (
     <Group title="Storage">
-      <Clear title="Saved songs" sure={!kept ? 'Press again to delete the songs that were not saved completely.' : kept === 1 ? 'Press again to delete the saved song. It needs internet again after that.' : `Press again to delete all ${kept} saved songs. They need internet again after that.`} none={!kept && !sizes?.songs} run={() => clear('songs')}>{kept ? `${plural(kept, 'song')}${sizes ? `, ${size(sizes.songs)}` : ''}. They start at once and play without internet` : `${keeps() ? 'Songs' : 'Free songs'} you listen to are kept here, and then play without internet`}</Clear>
+      <Clear title="Saved songs" sure={!kept ? 'Press again to delete the songs that were not saved completely.' : kept === 1 ? 'Press again to delete the saved song. It needs internet again after that.' : `Press again to delete all ${kept} saved songs. They need internet again after that.`} none={!kept && !sizes?.songs} run={() => clear('songs')}>{kept ? `${plural(kept, 'song')}, ${asked} of them downloaded and ${kept - asked} from the cache${sizes ? `, ${size(sizes.songs)}` : ''}. They start at once and play without internet` : `${keeps() ? 'Songs' : 'Free songs'} you listen to are kept here, and then play without internet`}</Clear>
       <Clear title="Pages and covers" sure="Press again to delete the saved pages and covers. They load again when you open them." run={() => clear('pages')}>{sizes ? `${size(sizes.pages)}, kept so they open faster and without internet` : 'Kept so they open faster and without internet'}</Clear>
     </Group>
   )

@@ -173,6 +173,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         PlaybackService.onCommand = onKey
         PlaybackService.onRunningChange = onServiceRunning
+        SavingService.onRunningChange = onServiceRunning
         updateAwake()
         val noisy = IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
         val done = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
@@ -231,8 +232,10 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); event("system.dark", deviceDark(c)) }
 
+    override fun onPause() { super.onPause(); SavingService.leave(this) }
     override fun onResume() {
         super.onResume()
+        SavingService.back()
         ServiceActivity.imported?.let { ServiceActivity.imported = null; event("service.import", it) }
     }
 
@@ -242,12 +245,13 @@ class MainActivity : Activity() {
     /** Off the screen YouTube Music may stop a song without Premium. Then the buttons must not claim that it plays. */
     private fun settle() {
         if (isPremium) return
-        main.postDelayed({ if (!onScreen && !isDestroyed && !isPremium) engine.evaluateJavascript("window.__raag && window.__raag.settle()", null) }, 3000)
+        // A song that still loads after the second look will not come either.
+        for ((wait, late) in listOf(3000L to false, 8000L to true)) main.postDelayed({ if (!onScreen && !isDestroyed && !isPremium) engine.evaluateJavascript("window.__raag && window.__raag.settle($late)", null) }, wait)
     }
 
-    /** Keeps Raag's own page awake while the service runs, and YouTube's page only with Premium. */
+    /** Keeps Raag's own page awake while something plays or is being saved, and YouTube's page only with Premium. */
     private fun updateAwake() {
-        val active = PlaybackService.isRunning
+        val active = PlaybackService.isRunning || SavingService.isRunning
         if (::ui.isInitialized) ui.keepAwake = active
         if (::engine.isInitialized) engine.keepAwake = active && isPremium
     }
@@ -256,7 +260,7 @@ class MainActivity : Activity() {
     private var parked = false
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level < TRIM_MEMORY_BACKGROUND || onScreen || PlaybackService.isRunning || parked || !::engine.isInitialized || !engineReady || engineOnTop()) return
+        if (level < TRIM_MEMORY_BACKGROUND || onScreen || PlaybackService.isRunning || SavingService.isRunning || parked || !::engine.isInitialized || !engineReady || engineOnTop()) return
         parked = true; engineReady = false
         engine.loadUrl("about:blank")
         event("ytm.crashed", true)      // The interface then loads the song again when someone presses play.
@@ -268,6 +272,7 @@ class MainActivity : Activity() {
         unregisterReceiver(unplugged); unregisterReceiver(downloaded)
         // Android can open a new copy of this screen before it closes the old one. Leave the new one's controls alone.
         if (PlaybackService.onCommand === onKey) { PlaybackService.onCommand = null; PlaybackService.onRunningChange = null; PlaybackService.close(); ServiceActivity.drop(); stopService(Intent(this, PlaybackService::class.java)) }
+        if (SavingService.onRunningChange === onServiceRunning) { SavingService.onRunningChange = null; SavingService.update(0, "", 0, ""); stopService(Intent(this, SavingService::class.java)) }
         device.release(); device.stopAll(); outputs.close(); link.stop()
         // A page can still have a message on its way here, so the listeners also check isDestroyed.
         main.removeCallbacksAndMessages(null)
@@ -558,6 +563,7 @@ class MainActivity : Activity() {
             "song.keep" -> if (device.keep(p.optString("id"), p.optBoolean("extra"))) reply(id) else fail(id, "full")
             "song.fetch" -> device.fetch(p.optString("id"), p.optString("url")).let { if (it == null) reply(id) else fail(id, it) }
             "song.stop" -> { device.stopFetching(p.optString("id")); reply(id) }
+            "saving" -> { SavingService.update(p.optInt("left"), p.optString("title"), p.optInt("part"), p.optString("wait")); reply(id) }
             "song.drop" -> work.execute { kept.drop(p.optString("id")); reply(id) }
             "songs.have" -> work.execute { val ids = p.optJSONArray("ids") ?: JSONArray(); reply(id, JSONArray((0 until ids.length()).map { ids.getString(it) }.filter { kept.song(it) != null })) }
             "library.old" -> when {

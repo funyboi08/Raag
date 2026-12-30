@@ -4,7 +4,7 @@ import { load, save } from '../lib/db'
 import { isLive } from '../lib/free'
 import { newer, nowAt, packed, reasons, unpacked, type Shared } from '../lib/together'
 import type { Track } from '../lib/types'
-import { adopt, autoOf, clock, current, isAppHidden, next, onScreenReturn, others, ownPlayer, placesOf, setBeat, songKey, toggle, usePlayer } from './player'
+import { adopt, autoOf, clock, current, isAppHidden, next, onScreenReturn, others, ownPlayer, placesOf, position, setBeat, songKey, toggle, usePlayer } from './player'
 import { useSettings } from './settings'
 import { useUI } from './ui'
 
@@ -135,7 +135,7 @@ export function forget(id: string) {
 /** When someone last did something with the music here. Restored music keeps the time it was left. */
 let touched = 0
 const sounding = () => { const { status } = usePlayer.getState(); return status === 'playing' || status === 'loading' }
-const mine = () => { const s = usePlayer.getState(), playing = sounding(); return { ...packed(s.queue, s.index), at: clock.at, when: playing ? Date.now() : touched, playing } }
+const mine = () => { const s = usePlayer.getState(), playing = sounding(); return { ...packed(s.queue, s.index), at: position(), when: playing ? Date.now() : touched, playing } }
 
 function tellLast() {
   touched = Date.now()

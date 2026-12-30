@@ -62,6 +62,37 @@ describe('adding to a playlist on YouTube Music', () => {
   })
 })
 
+describe('taking a song out of a playlist on YouTube Music', () => {
+  const row = (videoId: string, spot?: string, menu?: string) => ({ musicResponsiveListItemRenderer: {
+    flexColumns: [{ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Song ' + videoId }] } } }], playlistItemData: { videoId, ...(spot ? { playlistSetVideoId: spot } : {}) },
+    ...(menu ? { menu: { menuRenderer: { items: [{ menuNavigationItemRenderer: {} }, { menuServiceItemRenderer: { serviceEndpoint: { playlistEditEndpoint: { playlistId: 'PL1', actions: [{ action: 'ACTION_REMOVE_VIDEO', setVideoId: menu, removedVideoId: videoId }] } } } }] } } } : {}),
+  } })
+  it('reads which row a song is, and leaves it out where there is none', () => {
+    const page = { continuationContents: { musicPlaylistShelfContinuation: { contents: [row('a', 'r1'), row('a', 'r2', 'm2'), row('b')] } } }, { tracks } = parse.moreTracks(page)
+    expect(tracks.map(t => t.spot)).toEqual(['r1', 'm2', undefined])
+    expect('spot' in tracks[2]).toBe(false)
+  })
+  it('asks for that one row', () => {
+    expect(parse.removal('VLPL1', 'a', 'r1')).toEqual({ playlistId: 'PL1', actions: [{ action: 'ACTION_REMOVE_VIDEO', setVideoId: 'r1', removedVideoId: 'a' }] })
+    expect(parse.removed({ status: 'STATUS_SUCCEEDED' })).toBe(true)
+    expect(parse.removed({ status: 'STATUS_FAILED' })).toBe(false)
+    expect(parse.removed(undefined)).toBe(false)
+  })
+  const twice = [{ ...yt(1), spot: 'r1' }, { ...yt(2), spot: 'r2' }, { ...yt(1), spot: 'r3' }, yt(4)]
+  it('hides only the row that went, also while YouTube Music still lists it', async () => {
+    const sent: any[] = [], { takeOffYouTube, stillThere } = await harness((m, p) => { sent.push([m, p]); return null })
+    expect(stillThere(twice)).toBe(twice)
+    await takeOffYouTube('VLPL1', twice[0])
+    expect(sent).toEqual([['takeOut', { playlist: 'VLPL1', videoId: 'vid1', spot: 'r1' }]])
+    expect(stillThere(twice).map(t => t.spot)).toEqual(['r2', 'r3', undefined])
+  })
+  it('keeps the row when YouTube Music refuses', async () => {
+    const { takeOffYouTube, stillThere } = await harness(() => { throw new Error('No') })
+    await expect(takeOffYouTube('VLPL1', twice[0])).rejects.toThrow('No')
+    expect(stillThere(twice)).toHaveLength(4)
+  })
+})
+
 describe('whose playlist it is', () => {
   const tile = (id: string, edit: boolean) => ({ musicTwoRowItemRenderer: { title: { runs: [{ text: id }] }, navigationEndpoint: { browseEndpoint: { browseId: id } }, menu: { menuRenderer: { items: [{ menuNavigationItemRenderer: { navigationEndpoint: edit ? { playlistEditorEndpoint: { playlistId: id } } : { shareEntityEndpoint: {} } } }] } } } })
   it('marks the ones with Edit in their menu', () => {

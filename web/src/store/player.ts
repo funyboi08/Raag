@@ -45,10 +45,31 @@ export const ownPlayer = (t?: Track) => t?.localId ?? t?.free
 export const clock = { at: 0, of: 0 }
 const ticks = new Set<() => void>()
 export function onTick(fn: () => void) { ticks.add(fn); return () => { ticks.delete(fn) } }
+/** Where a finger holds the position slider, 0 to 1. The song plays on until it lets go, only the time on screen goes along. */
+let held: number | undefined
+export function hold(p?: number) { if (p === held) return; held = p; ticks.forEach(f => f()) }
+/** The time to write under the slider: where the song would go when the finger lets go now, or else where it is. */
+export const timeShown = () => (held === undefined ? clock.at : held * clock.of)
+let ticked = 0      // When the clock was last right.
 function tick(at: number, of: number) {
-  clock.at = at; clock.of = of
+  clock.at = at; clock.of = of; ticked = Date.now()
   if (awaitingPlay && at > retryStartAt + 0.15) confirmPlaying()
   ticks.forEach(fn => fn()); drowse(); setBeat()
+}
+
+/** Where the song is at this moment. While Raag is hidden the players say so only every few seconds, so this counts on from the last time. */
+export function position(): number {
+  const s = get(), past = (Date.now() - ticked) / 1000
+  if (s.status !== 'playing' || s.ad || awaitingPlay || isLive(current(s)) || past <= 0 || past > 6.5) return clock.at
+  return clock.of ? Math.max(clock.at, Math.min(clock.of, clock.at + past)) : clock.at + past
+}
+/** Puts the clock right before the song stops, or before someone looks at it. */
+function catchUp() {
+  const at = position()
+  if (at === clock.at) return
+  hear(at)
+  clock.at = at; ticked = Date.now()
+  ticks.forEach(fn => fn())
 }
 
 /* Nobody sees the time while Raag is hidden, so the players then report it less often. A song that has yet to start, the last moments of the sleep timer, and playing together still need it twice a second. */
@@ -118,7 +139,7 @@ on('screen', (visible: boolean) => {
 })
 
 /** Nothing on the page needs to move while nobody can see it. */
-function shown() { document.documentElement.toggleAttribute?.('data-hidden', isAppHidden()); setBeat() }
+function shown() { if (!isAppHidden()) catchUp(); document.documentElement.toggleAttribute?.('data-hidden', isAppHidden()); setBeat() }
 document.addEventListener('visibilitychange', shown)
 
 let retryTimer = 0
@@ -389,6 +410,7 @@ export function play() {
 
 /** Always pauses the real player, whatever status Raag believes. */
 export function pause() {
+  catchUp()
   clearRetry(true)
   const wasLoading = loading
   attempt++
@@ -562,12 +584,15 @@ function announce() {
   const t = current()
   if (!t) return
   const s = get(), playing = s.status === 'playing' || s.status === 'loading', loading = awaitingPlay || s.status === 'loading', of = clock.of || t.duration || 0
-  bar = { at: clock.at, of, when: Date.now(), moves: playing && !loading }
-  void call('nowPlaying', { title: t.title, artist: t.artist, album: t.album ?? '', art: sizedArt(t.art, 512) ?? '', at: clock.at, of, playing, loading }).catch(() => {})
+  const at = position()
+  bar = { at, of, when: Date.now(), moves: playing && !loading }
+  void call('nowPlaying', { title: t.title, artist: t.artist, album: t.album ?? '', art: sizedArt(t.art, 512) ?? '', at, of, playing, loading }).catch(() => {})
 }
 /** A song often says how long it is only after it has started, and without that there is no progress bar. A bar that has drifted is put right too. */
 function level() {
   const s = get()
+  // A player says exactly where it stopped, a moment after the lock screen was told.
+  if (s.status === 'paused' && !cold && Math.abs(bar.at - clock.at) > 0.3) return announce()
   if (s.status !== 'playing' || s.ad) return
   const shown = bar.at + (bar.moves ? (Date.now() - bar.when) / 1000 : 0)
   if (Math.abs(clock.of - bar.of) > 1 || Math.abs(shown - clock.at) > 1.5) announce()
@@ -604,6 +629,7 @@ function heard(state: string, ad: boolean) {
   const before = get().status
   // Audio focus is held by a phone call or alarm: stay paused without reloading or giving up until focus returns.
   if (state === 'waiting') {
+    catchUp()
     clearRetry(true)
     if (before !== 'paused' || get().slow) set({ status: 'paused', slow: false })
     announce()
@@ -615,6 +641,9 @@ function heard(state: string, ad: boolean) {
   const hidden = isAppHidden()
   if (state === 'paused' && hidden && (before === 'playing' || before === 'loading') && !ownPlayer(current())) stopped = true
   const status = state === 'playing' ? 'playing' : state === 'paused' ? 'paused' : state === 'loading' ? 'loading' : before
+  // The clock stands still until the song sounds, and stops where the sound does.
+  if (status === 'playing' && (before !== 'playing' || awaitingPlay || get().ad)) ticked = Date.now()
+  else if (status !== 'playing' || ad) catchUp()
   if (status === 'loading' && awaitingPlay && !playerLoading) {
     playerLoading = true
     const t = current()
@@ -685,7 +714,7 @@ usePlayer.subscribe((s, b) => {
   clearTimeout(saveTimer)
   saveTimer = window.setTimeout(() => {
     const { queue, index, repeat, volume, autoplay, shuffle } = get()
-    const place = (): Place => ({ index: index - stored.from, at: clock.at, repeat, volume, autoplay, shuffle })
+    const place = (): Place => ({ index: index - stored.from, at: position(), repeat, volume, autoplay, shuffle })
     if (queue !== stored.queue || index < stored.from || (index > stored.from + LONG - 100 && stored.from + LONG < queue.length)) {
       stored = { queue, from: Math.max(0, index - 50), id: Date.now() }
       const part = queue.slice(stored.from, stored.from + LONG)

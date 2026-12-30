@@ -4,7 +4,7 @@ import { draggable, heading, phone, Slide, stretch } from '../lib/motion'
 import { isLive } from '../lib/free'
 import { importedTrack, readLink } from '../lib/importers'
 import { later } from '../lib/later'
-import type { Card, ImportedList, Service, Track } from '../lib/types'
+import type { Card, Collection, ImportedList, Service, Track } from '../lib/types'
 import { useLibrary } from '../store/library'
 import { matchPlaylist } from '../store/matcher'
 import { downloadable, dropDownloads, isDownloaded, stopDownloads, thisDevice, useDownloads } from '../store/downloads'
@@ -12,8 +12,8 @@ import { copyOf } from '../store/offline'
 import { lessLike, playNext, playSong, sleepAfterSong, sleepIn, stayAwake, usePlayer } from '../store/player'
 import { onMobileData, useSettings } from '../store/settings'
 import { useUI, type Sheet } from '../store/ui'
-import { addOnYouTube } from '../store/youtube'
-import { Art, askAgain, IconButton, useRemote } from './bits'
+import { addOnYouTube, stillThere, takeOffYouTube } from '../store/youtube'
+import { Art, askAgain, changeRemote, IconButton, useRemote } from './bits'
 import { Icon } from './Icon'
 import { askDownload, Save } from './save'
 
@@ -94,16 +94,27 @@ export function Item({ icon, children, onClick, danger }: { icon: string; childr
 
 export const openService = (service: Service) => call('service.open', { service }).catch(e => useUI.getState().say(e.message))
 
-function TrackMenu({ track, playlistId, index }: { track: Track; playlistId?: string; index?: number }) {
+function TrackMenu({ track, playlistId, youtube, index }: { track: Track; playlistId?: string; youtube?: { id: string; title: string }; index?: number }) {
   const ui = useUI.getState(), close = () => ui.set({ sheet: null })
   const liked = useLibrary(s => s.liked.some(t => t.id === track.id)), smart = useSettings(s => s.smart)
   const here = useLibrary(s => isDownloaded(track, s.kept)), coming = useDownloads(s => s.list.some(t => t.id === track.id))
   const premium = useUI(s => !!s.account.keeps), act = (fn: () => void) => () => { close(); fn() }
+  const list = useLibrary(s => s.playlists.find(p => p.id === playlistId))
+  const takeOut = () => {
+    if (list) { useLibrary.getState().edit(list.id, p => ({ ...p, tracks: p.tracks.filter((_, i) => i !== index) })); return ui.say(`Removed from ${list.name}`) }
+    const { id, title } = youtube!
+    takeOffYouTube(id, track).then(() => {
+      changeRemote<Collection>('coll:' + id, c => ({ ...c, tracks: stillThere(c.tracks) }))
+      ui.say(`Removed from ${title} on YouTube Music`)
+      askAgain('coll:' + id)
+    }, (e: Error) => ui.say(e.message))
+  }
   return (
     <>
       <div className="preview slim"><Art url={track.art} seed={track.title} px={56} /><div><h3>{track.title}</h3><p>{track.artist}</p></div><IconButton label="Close" icon="close" size={20} onClick={close} /></div>
       <Item icon={liked ? 'heartOn' : 'heart'} onClick={act(() => ui.say(useLibrary.getState().like(track) ? 'Added to liked songs' : 'Removed from liked songs'))}>{liked ? 'Remove from liked songs' : 'Add to liked songs'}</Item>
       <Item icon="plus" onClick={() => ui.set({ sheet: { name: 'addTo', tracks: [track] } })}>Add to playlist</Item>
+      {((list && index !== undefined) || (youtube && track.spot)) && <Item icon="trash" danger onClick={act(takeOut)}>Remove from this playlist</Item>}
       <Item icon="queue" onClick={act(() => { playNext(track); ui.say('Playing next') })}>Play next</Item>
       {(track.videoId || track.free?.startsWith('audius:')) && <Item icon="radio" onClick={act(() => void playSong(track))}>Play songs like this</Item>}
       {smart && !isLive(track) && <Item icon="less" onClick={act(() => { lessLike(track); ui.say('Raag will choose less like this') })}>Less like this</Item>}
@@ -113,7 +124,6 @@ function TrackMenu({ track, playlistId, index }: { track: Track; playlistId?: st
       {track.albumId && <Item icon="library" onClick={() => ui.go({ name: 'collection', id: track.albumId!, kind: 'album', title: track.album ?? 'Album', art: track.art })}>Go to album</Item>}
       {track.artistId && <Item icon="user" onClick={() => ui.go({ name: 'collection', id: track.artistId!, kind: 'artist', title: track.artist })}>Go to artist</Item>}
       {track.missing && <Item icon="search" onClick={act(() => ui.set({ stack: [{ route: { name: 'search' }, top: 0 }] }))}>Search for it yourself</Item>}
-      {playlistId && index !== undefined && <Item icon="trash" danger onClick={act(() => useLibrary.getState().edit(playlistId, p => ({ ...p, tracks: p.tracks.filter((_, i) => i !== index) })))}>Remove from this playlist</Item>}
     </>
   )
 }

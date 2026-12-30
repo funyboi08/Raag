@@ -23,6 +23,8 @@ export interface Track {
   albumId?: string
   /** What Audius says about a song: its genre and its mood, with a bar between them. */
   kind?: string
+  /** Which row of a YouTube Music playlist this is. YouTube Music wants to know that to take the song out. */
+  spot?: string
 }
 
 /** True when it is known what to play for this song. */

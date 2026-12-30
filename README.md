@@ -214,7 +214,17 @@ Spotify, Apple and Amazon let other apps play their streams only with developer 
 
 ## Build
 
-You need Node 22.12 or newer. The Mac app also needs Apple's Command Line Tools. The Android app needs JDK 17 and the Android SDK.
+You need Node 22.12 or newer. The Mac app also needs Apple's Command Line Tools. The Android app needs JDK 17, the Android SDK, the Android NDK 30.0.16248370 and [Rust](https://rustup.rs). These two commands get the NDK, and what Rust needs for phones:
+
+```bash
+sdkmanager 'ndk;30.0.16248370'
+```
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+```
+
+Then, for both apps:
 
 ```bash
 npm install
@@ -228,7 +238,7 @@ npm run mac
 npm run android
 ```
 
-`npm run dev` opens the interface in a browser with sample data. `npm test` runs the tests, and `npm run icons` redraws the app icon. `RAAG_CHECKS=1 bash scripts/build-mac.sh` builds a separate `build/Raag Check.app` for scripted testing, with its own data.
+`npm run dev` opens the interface in a browser with sample data. `npm test` runs the tests, `cargo test` in `rust/` runs the ones for the Rust part, and `npm run icons` redraws the app icon. `RAAG_CHECKS=1 bash scripts/build-mac.sh` builds a separate `build/Raag Check.app` for scripted testing, with its own data.
 
 The APK you build is signed with your own computer's debug key. Android won't install it over the one from Releases, which has a different key, so remove that one first. Removing it also removes its library.
 
@@ -238,7 +248,8 @@ The APK you build is signed with your own computer's debug key. Android won't in
 | --- | --- |
 | `web/` | The interface, shared by both apps, and the scripts that talk to YouTube Music |
 | `macos/` | The Mac app, in Swift |
-| `android/` | The Android app, in Kotlin |
+| `android/` | The Android app's screen, player and notifications, in Kotlin |
+| `rust/` | Fetches, saves and keeps the songs and covers in the Android app, in Rust |
 | `brand/` | The app icon as PNG and SVG |
 | `scripts/` | Build scripts |
 | `install.sh` | The install command |

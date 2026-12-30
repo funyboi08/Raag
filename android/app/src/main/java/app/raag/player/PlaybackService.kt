@@ -41,7 +41,8 @@ class PlaybackService : Service() {
 
     private val main = Handler(Looper.getMainLooper())
     private val letGo = Runnable {
-        if (!playing) {
+        if (SavingService.isBusy && !playing) rest()      // Songs are still being saved, and that would stop with it.
+        else if (!playing) {
             stopForeground(STOP_FOREGROUND_DETACH)
             foreground = false
             onRunningChange?.invoke(false)

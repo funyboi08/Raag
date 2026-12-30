@@ -45,7 +45,7 @@ const ListRow = memo(function ListRow({ track, index, plain, sub, act }: { track
 const STEP = 6
 
 /** Draws only the rows near the viewport, so a 5,000-song list scrolls like a short one. */
-export function TrackList({ tracks, from, playlistId, plain, sub, onEnd, onPick, loose }: { tracks: Track[]; /** Search results: not a list to play through once Raag knows what fits. */ loose?: boolean; sub?(t: Track): string; from?: Card; playlistId?: string; plain?: boolean; onEnd?(): void; onPick?(t: Track): void }) {
+export function TrackList({ tracks, from, playlistId, youtube, plain, sub, onEnd, onPick, loose }: { tracks: Track[]; /** Search results: not a list to play through once Raag knows what fits. */ loose?: boolean; sub?(t: Track): string; from?: Card; playlistId?: string; youtube?: { id: string; title: string }; plain?: boolean; onEnd?(): void; onPick?(t: Track): void }) {
   const box = useRef<HTMLDivElement>(null)
   const [range, setRange] = useState<[number, number]>([0, 24])
   const end = useRef(onEnd)
@@ -53,7 +53,7 @@ export function TrackList({ tracks, from, playlistId, plain, sub, onEnd, onPick,
   const now = useRef<Act>(undefined), [act] = useState<Act>(() => ({ play: i => now.current!.play(i), menu: i => now.current!.menu(i) }))
   now.current = {
     play: i => { const t = tracks[i]; onPick?.(t); if (loose && smart()) void playSong(t); else playAll(tracks, i, from) },
-    menu: i => useUI.getState().set({ sheet: { name: 'track', track: tracks[i], playlistId, index: i } }),
+    menu: i => useUI.getState().set({ sheet: { name: 'track', track: tracks[i], playlistId, youtube, index: i } }),
   }
   useLayoutEffect(() => {
     const view = document.getElementById('scroller')

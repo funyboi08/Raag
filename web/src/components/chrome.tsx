@@ -7,7 +7,7 @@ import { artTint } from '../lib/art'
 import { drawn } from '../lib/cover'
 import { draggable, heading, phone, Slide, stretch } from '../lib/motion'
 import { useLibrary } from '../store/library'
-import { clock, cycleRepeat, dropFromQueue, jump, next, onTick, previous, seek, setVolume, showAd, toggle, toggleShuffle, useCurrent, usePlayer } from '../store/player'
+import { clock, cycleRepeat, dropFromQueue, hold, jump, next, onTick, previous, seek, setVolume, showAd, timeShown, toggle, toggleShuffle, useCurrent, usePlayer } from '../store/player'
 import { useLink, useOutputs } from '../store/link'
 import { useUI, type Tab } from '../store/ui'
 import { Art, Bars, cx, IconButton, outputIcon, useRemote } from './bits'
@@ -64,7 +64,7 @@ function Times() {
   const a = useRef<HTMLSpanElement>(null), b = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     const put = (el: HTMLElement | null, text: string) => { if (el && el.textContent !== text) el.textContent = text }
-    const paint = () => { put(a.current, clockText(clock.at)); put(b.current, clockText(clock.of)) }
+    const paint = () => { put(a.current, clockText(timeShown())); put(b.current, clockText(clock.of)) }
     paint()
     return onTick(paint)
   }, [])
@@ -73,7 +73,8 @@ function Times() {
 
 function Seek() {
   const ad = usePlayer(s => s.ad)
-  return <Slider label="Position" disabled={ad} read={() => (clock.of ? clock.at / clock.of : 0)} subscribe={onTick} text={v => clockText(v * clock.of)} onChange={(v, done) => { if (done) seek(v * clock.of) }} />
+  useEffect(() => () => hold(), [])
+  return <Slider label="Position" disabled={ad} read={() => (clock.of ? clock.at / clock.of : 0)} subscribe={onTick} text={v => clockText(v * clock.of)} onChange={(v, done) => { if (done) seek(v * clock.of); hold(done ? undefined : v) }} onCancel={hold} />
 }
 
 /** How far the song is, drawn along the foot of the small player. */

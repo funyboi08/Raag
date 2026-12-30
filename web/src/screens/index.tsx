@@ -18,6 +18,7 @@ import { useLibrary } from '../store/library'
 import { saved } from '../store/offline'
 import { lastHome } from '../lib/lastHome'
 import { matchPlaylist, useMatching } from '../store/matcher'
+import { stillThere } from '../store/youtube'
 import { current, playAll, playSong, toggle, toggleShuffle, usePlayer } from '../store/player'
 import { useUI, type Route } from '../store/ui'
 import { archiveItem, freeSearch, isLive } from '../lib/free'
@@ -291,7 +292,7 @@ function CollectionPage({ route }: { route: Extract<Route, { name: 'collection' 
   const free = route.id.startsWith('free:')
   // An artist's albums and singles share one address, and differ in what is asked for.
   const grid = /^(MPAD|FE)/.test(route.id)
-  const r = useRemote('coll:' + route.id + (grid ? route.params ?? '' : ''), () => (free ? archiveItem(route.id.slice(5)) : ytm<Collection>('collection', { id: route.id, params: route.params })))
+  const r = useRemote('coll:' + route.id + (grid ? route.params ?? '' : ''), () => (free ? archiveItem(route.id.slice(5)) : ytm<Collection>('collection', { id: route.id, params: route.params }).then(c => ({ ...c, tracks: stillThere(c.tracks) }))))
   const [loading, setLoading] = useState(false), copying = useRef(false)
   const c = r.data, list = route.kind === 'playlist' && !free
   const kept = useLibrary(s => s.playlists.some(p => p.sourceUrl === route.id))
@@ -300,7 +301,7 @@ function CollectionPage({ route }: { route: Extract<Route, { name: 'collection' 
   const more = async () => {
     if (!c?.next || loading) return
     setLoading(true)
-    try { const m = await ytm<{ tracks: Track[]; next?: string }>('more', { next: c.next }); const tracks = [...c.tracks, ...m.tracks], next = m.tracks.length ? m.next : undefined; r.update({ ...c, tracks, next }, !next || tracks.length < 600) } catch { r.update({ ...c, next: undefined }, false) } finally { setLoading(false) }
+    try { const m = await ytm<{ tracks: Track[]; next?: string }>('more', { next: c.next }); const tracks = [...c.tracks, ...stillThere(m.tracks)], next = m.tracks.length ? m.next : undefined; r.update({ ...c, tracks, next }, !next || tracks.length < 600) } catch { r.update({ ...c, next: undefined }, false) } finally { setLoading(false) }
   }
   useEffect(() => { if (!r.fresh || !c?.next || loading) return; const t = setTimeout(() => void more(), 200); return () => clearTimeout(t) }, [r.fresh, c?.next, loading])
   /** A copy needs all of them. */
@@ -310,7 +311,7 @@ function CollectionPage({ route }: { route: Extract<Route, { name: 'collection' 
     copying.current = true
     if (r.fresh && c.next) useUI.getState().say('Copying the whole playlist')
     const tracks = [...c.tracks]
-    try { for (let next = r.fresh ? c.next : undefined, i = 0; next && i < 100; i++) { const m = await ytm<{ tracks: Track[]; next?: string }>('more', { next }); tracks.push(...m.tracks); next = m.tracks.length ? m.next : undefined } } catch { /* What is here is better than nothing. */ }
+    try { for (let next = r.fresh ? c.next : undefined, i = 0; next && i < 100; i++) { const m = await ytm<{ tracks: Track[]; next?: string }>('more', { next }); tracks.push(...stillThere(m.tracks)); next = m.tracks.length ? m.next : undefined } } catch { /* What is here is better than nothing. */ }
     copying.current = false
     return useLibrary.getState().keep({ name: c.title, from: free ? 'free' : 'ytmusic', art: c.art, sourceUrl: route.id, tracks })
   }
@@ -340,7 +341,7 @@ function CollectionPage({ route }: { route: Extract<Route, { name: 'collection' 
       {free && c && <Coming tracks={c.tracks} />}
       {!c && (r.error ? <Offline error={r.error} retry={r.retry} free={free} /> : <Skeleton rows={8} />)}
       {c && list && (c.own || c.tracks.length > 0) && <AddRow text={c.own ? 'They also show up in YouTube Music' : 'To your own copy of this playlist, in Raag'} onPick={() => void add()} />}
-      {c && c.tracks.length > 0 && <TrackList tracks={c.tracks} from={card} plain={route.kind === 'album'} onEnd={c.next && r.fresh ? more : undefined} />}
+      {c && c.tracks.length > 0 && <TrackList tracks={c.tracks} from={card} youtube={c.own ? { id: route.id, title: c.title } : undefined} plain={route.kind === 'album'} onEnd={c.next && r.fresh ? more : undefined} />}
       {songs && <div className="shelf-head"><span className="quiet">The most played</span><ShowAll shelf={songs} by={card.title} /></div>}
       {free && c?.description && <p className="note">{c.description}</p>}
       {c?.shelves.filter(s => s.layout === 'cards').map((s, i) => <ShelfView key={i} shelf={s} />)}

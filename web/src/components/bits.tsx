@@ -146,6 +146,12 @@ export function useRemote<T>(key: string | null, fetcher: () => Promise<T>, keep
     update: (v: T, save = true) => { if (key) { cache.set(key, v); tell(key); if (keep && save) keepPage(key, v) } },
   }
 }
+/** Shows a change to a page right away, also on its saved copy. */
+export function changeRemote<T>(key: string, change: (v: T) => T) {
+  if (!cache.has(key)) return
+  const v = change(cache.get(key) as T)
+  cache.set(key, v); tell(key); keepPage(key, v)
+}
 /** Something on this page was changed from Raag. YouTube Music needs a moment before it says so. */
 export const askAgain = (key: string) => void setTimeout(() => { if (cache.has(key)) { old.add(key); tell(key); fetchers.get(key)?.() } }, 1200)
 /** The value once it has stopped changing for a moment. */
