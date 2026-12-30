@@ -330,7 +330,7 @@ dependencies = [
 
 [[package]]
 name = "raag"
-version = "1.7.3"
+version = "1.7.4"
 dependencies = [
  "base64",
  "bytemuck",

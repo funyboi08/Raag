@@ -8,8 +8,8 @@ android {
         applicationId = "app.raag.player"
         minSdk = 29
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.7.3"
+        versionCode = 16
+        versionName = "1.7.4"
     }
     buildTypes {
         release {

@@ -1,6 +1,6 @@
 [package]
 name = "raag"
-version = "1.7.3"
+version = "1.7.4"
 edition = "2024"
 license = "Apache-2.0"
 description = "What Raag does behind the screen on Android: free music from the web, and what stays on the phone of it."

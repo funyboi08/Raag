@@ -2,9 +2,9 @@
 
 Newest first. Downloads are under [Releases](../../releases). Only the versions marked with a download were kept as finished apps.
 
-## After 1.7.3, 30 December 2026
+## 1.7.4, 30 December 2026
 
-Mac and Android. In the code, not yet a download
+Mac and Android. [Download](../../releases/tag/v1.7.4)
 
 - **The Android app is now built with Rust:** the part behind the screen, which fetches, downloads and saves free songs and covers, is written in Rust. In our test, a 20 MB download in the background took about 30% less processor time. The screen, the player and the lock screen controls stay as they were, and so do the songs you saved. The app is larger to download, about 4 MB instead of 1 MB
 - **Remove from this playlist:** a song's menu now also has it in the playlists you made on YouTube Music
